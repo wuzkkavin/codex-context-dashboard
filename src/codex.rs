@@ -4,7 +4,7 @@ use std::{
     os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::mpsc,
+    sync::{mpsc, atomic::{AtomicBool, Ordering}},
     thread,
     time::{Duration, Instant},
 };
@@ -22,6 +22,44 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const REFRESH_INTERVAL: Duration = Duration::from_secs(60);
 const RETRY_INTERVAL: Duration = Duration::from_secs(8);
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(12);
+static LOGIN_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
+
+#[derive(Debug)]
+struct AuthenticationRequired;
+
+impl std::fmt::Display for AuthenticationRequired {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Codex account authorization required")
+    }
+}
+impl std::error::Error for AuthenticationRequired {}
+
+pub fn request_login() {
+    if LOGIN_IN_PROGRESS.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+        return;
+    }
+    native::mark_usage_authorizing();
+    let result = thread::Builder::new().name("codex-official-login".into()).spawn(|| {
+        let success = official_login().unwrap_or(false);
+        LOGIN_IN_PROGRESS.store(false, Ordering::SeqCst);
+        if success { native::mark_usage_connecting(); } else { native::mark_usage_authentication_required(); }
+    });
+    if result.is_err() {
+        LOGIN_IN_PROGRESS.store(false, Ordering::SeqCst);
+        native::mark_usage_authentication_required();
+    }
+}
+
+fn official_login() -> Result<bool> {
+    let executable = discover_desktop_cli()?;
+    // Only the official CLI handles the browser flow and credential store.
+    // Never capture a login response, token, password or browser credential.
+    let status = Command::new(executable)
+        .args(["-c", "cli_auth_credentials_store=\"auto\"", "login"])
+        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW).status()?;
+    Ok(status.success())
+}
 
 pub fn start_worker() {
     thread::Builder::new()
@@ -32,6 +70,10 @@ pub fn start_worker() {
 
 fn worker_loop() {
     loop {
+        if LOGIN_IN_PROGRESS.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_millis(500));
+            continue;
+        }
         while !native::codex_is_active() {
             thread::sleep(Duration::from_millis(500));
         }
@@ -40,8 +82,12 @@ fn worker_loop() {
         let result = discover_desktop_cli().and_then(|executable| run_session(&executable));
         if let Err(error) = result {
             eprintln!("Codex usage reader: {error:#}");
-            if native::codex_is_active() {
-                native::mark_usage_retrying();
+            if native::codex_is_active() && !LOGIN_IN_PROGRESS.load(Ordering::SeqCst) {
+                if error.downcast_ref::<AuthenticationRequired>().is_some() {
+                    native::mark_usage_authentication_required();
+                } else {
+                    native::mark_usage_retrying();
+                }
             }
         }
 
@@ -71,8 +117,8 @@ fn spawn_app_server(executable: &Path) -> Result<Child> {
         .with_context(|| format!("launch {} app-server", executable.display()))
 }
 
-fn app_server_args() -> [&'static str; 5] {
-    ["-s", "read-only", "-a", "never", "app-server"]
+fn app_server_args() -> [&'static str; 7] {
+    ["-s", "read-only", "-a", "never", "-c", "cli_auth_credentials_store=\"auto\"", "app-server"]
 }
 
 fn communicate(child: &mut Child) -> Result<()> {
@@ -108,8 +154,17 @@ fn communicate(child: &mut Child) -> Result<()> {
         }),
     )?;
     wait_for_response(&receiver, 1, RESPONSE_TIMEOUT)?;
+    serde_json::to_writer(&mut stdin, &json!({"method": "initialized", "params": {}}))?;
+    stdin.write_all(b"\n")?;
+    stdin.flush()?;
 
-    let mut request_id = 2_u64;
+    send_request(&mut stdin, 2, "account/read", json!({"refreshToken": false}))?;
+    let account = wait_for_response(&receiver, 2, RESPONSE_TIMEOUT)?;
+    if !has_chatgpt_account(&account) {
+        return Err(AuthenticationRequired.into());
+    }
+
+    let mut request_id = 3_u64;
     send_request(
         &mut stdin,
         request_id,
@@ -178,15 +233,32 @@ fn wait_for_response(
             continue;
         }
         if let Some(error) = value.get("error") {
-            bail!("app-server error: {error}");
+            if is_authentication_error(error) {
+                return Err(AuthenticationRequired.into());
+            }
+            // Do not include arbitrary server payloads in diagnostics.
+            bail!("app-server request failed (code {})", error.get("code").and_then(Value::as_i64).unwrap_or(0));
         }
         return Ok(value);
     }
 }
 
+fn has_chatgpt_account(response: &Value) -> bool {
+    matches!(response.pointer("/result/account/type").and_then(Value::as_str),
+             Some("chatgpt") | Some("chatgptAuthTokens"))
+}
+
+fn is_authentication_error(error: &Value) -> bool {
+    let message = error.get("message").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
+    message.contains("authentication required") || message.contains("not authenticated")
+        || message.contains("not logged in") || error.get("code").and_then(Value::as_i64) == Some(401)
+}
+
 fn parse_snapshot(response: &Value) -> Result<UsageSnapshot> {
     let limits = response
-        .pointer("/result/rateLimits")
+        .pointer("/result/rateLimitsByLimitId/codex")
+        .filter(|value| value.is_object())
+        .or_else(|| response.pointer("/result/rateLimits"))
         .context("missing result.rateLimits")?;
     let primary = parse_window(limits.get("primary"));
     let weekly = parse_window(limits.get("secondary"));
@@ -209,7 +281,7 @@ fn parse_window(value: Option<&Value>) -> Option<LimitWindow> {
     let used = value
         .get("usedPercent")
         .and_then(number_as_f64)
-        .unwrap_or(0.0)
+        .filter(|value| value.is_finite())?
         .clamp(0.0, 100.0);
     let duration = value
         .get("windowDurationMins")
@@ -391,7 +463,35 @@ mod tests {
     #[test]
     fn launches_current_codex_without_the_removed_untrusted_policy() {
         let args = app_server_args();
-        assert_eq!(args, ["-s", "read-only", "-a", "never", "app-server"]);
+        assert_eq!(args, ["-s", "read-only", "-a", "never", "-c", "cli_auth_credentials_store=\"auto\"", "app-server"]);
         assert!(!args.contains(&"untrusted"));
+    }
+
+    #[test]
+    fn detects_missing_or_unsupported_auth_without_reading_credentials() {
+        assert!(!has_chatgpt_account(&json!({"result":{"account":null}})));
+        assert!(!has_chatgpt_account(&json!({"result":{"account":{"type":"apiKey"}}})));
+        assert!(has_chatgpt_account(&json!({"result":{"account":{"type":"chatgpt"}}})));
+    }
+
+    #[test]
+    fn auth_errors_are_distinct_from_transport_errors() {
+        assert!(is_authentication_error(&json!({"code":-32600,"message":"codex account authentication required to read rate limits"})));
+        assert!(!is_authentication_error(&json!({"code":-32000,"message":"request timed out"})));
+    }
+
+    #[test]
+    fn prefers_codex_bucket_and_never_uses_other_bucket() {
+        let response = json!({"result":{
+            "rateLimits":{"primary":{"usedPercent":10}},
+            "rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":60}},"codex_other":{"primary":{"usedPercent":1}}}
+        }});
+        assert_eq!(parse_snapshot(&response).unwrap().primary.unwrap().remaining_percent,40);
+        assert!(parse_snapshot(&json!({"result":{"rateLimitsByLimitId":{"codex_other":{"primary":{"usedPercent":1}}}}})).is_err());
+    }
+
+    #[test]
+    fn missing_used_percent_does_not_fabricate_full_quota() {
+        assert!(parse_window(Some(&json!({"windowDurationMins":300}))).is_none());
     }
 }

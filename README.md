@@ -83,6 +83,10 @@ powershell -ExecutionPolicy Bypass -File .\uninstall.ps1 -PurgeSettings
 
 程序从 Store 版 Codex 安装目录复制其本地 `codex.exe` 到自己的用户缓存，再以只读沙盒参数启动 `codex app-server`。Codex 自己管理现有登录状态；本程序只接收额度百分比、周期和重置时间。
 
+从 v0.1.5 起，读取前检查本地 Codex 账号状态，并使用官方 `auto` 凭据存储模式。**桌面端已登录不代表独立 CLI 一定已有可复用登录。** 若显示“需要连接账号 · 点击授权”，点击文字区域，由官方 Codex CLI 打开浏览器登录；请本人选择与桌面端相同的账号和工作区。等待授权完成后程序自动重试，不需要退出桌面端。授权可能影响共享凭据的 Codex CLI／IDE 登录；本工具不会读取、复制、保存登录令牌，不要求 API Key。取消授权时仍显示需要连接，不伪装成网络错误或额度耗尽。
+
+认证失败会清除旧额度显示，避免把上一个账号的数据当作当前账号额度。支持新版 `rateLimitsByLimitId.codex`，不混用其他计费桶；缺失百分比不会显示为 100%。
+
 从 v0.1.4 起，程序启动时会自动删除自己缓存的旧版 `codex.exe`。它只清理符合 Codex 包命名的旧目录和其中的程序文件，不会删除设置文件；正在运行而被 Windows 锁定的副本会在后续启动时重试清理。
 
 没有遥测，没有第三方服务器，也不会向 ConfigCrate 上传数据。
@@ -178,6 +182,10 @@ powershell -ExecutionPolicy Bypass -File .\uninstall.ps1 -PurgeSettings
 ### Data and privacy
 
 The app copies the local `codex.exe` bundled with the Microsoft Store build of Codex into its own user cache, then launches `codex app-server` with read-only sandbox arguments. Codex keeps control of the existing login state; the meter receives only quota percentages, window durations, and reset times.
+
+Since v0.1.5, the meter checks account state first and uses the official `auto` credential-store mode. Desktop sign-in does not guarantee that a separate CLI has reusable credentials. When **Connect account · click to sign in** appears, click the text to open the official Codex browser login and select the same account/workspace as the desktop app. No desktop logout or API key is required. This may change shared Codex CLI/IDE authentication. Only the official CLI handles and stores credentials; the meter never reads, copies or saves tokens. Canceling keeps the authorization-required state rather than pretending to reconnect.
+
+Authentication failure clears previous quota values. The parser prefers the `codex` bucket in `rateLimitsByLimitId`, never substitutes another bucket, and never treats a missing percentage as 100% remaining.
 
 Since v0.1.4, the app removes its own obsolete CLI copies on startup. It leaves preferences alone and retries later if Windows has locked a still-running copy.
 

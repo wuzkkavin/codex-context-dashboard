@@ -41,6 +41,10 @@ impl AppLocale {
             (Self::English, UsageStatus::Connecting) => "Reading Codex usage…",
             (Self::English, UsageStatus::Retrying) => "Usage unavailable. Retrying…",
             (Self::English, UsageStatus::Stale) => "Usage stale · reconnecting",
+            (Self::Chinese, UsageStatus::AuthenticationRequired) => "需要连接账号 · 点击授权",
+            (Self::English, UsageStatus::AuthenticationRequired) => "Connect account · click to sign in",
+            (Self::Chinese, UsageStatus::Authenticating) => "请在浏览器中完成 Codex 登录",
+            (Self::English, UsageStatus::Authenticating) => "Complete Codex sign-in in your browser",
         }
     }
 

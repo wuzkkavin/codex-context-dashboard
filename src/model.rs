@@ -12,6 +12,8 @@ pub enum UsageStatus {
     Connecting,
     Retrying,
     Stale,
+    AuthenticationRequired,
+    Authenticating,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

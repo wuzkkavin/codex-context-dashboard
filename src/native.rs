@@ -253,6 +253,12 @@ unsafe extern "system" fn window_proc(
         WM_ERASEBKGND => 1,
         WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
         WM_LBUTTONDOWN => {
+            let needs_auth = STATE.get().and_then(|state| state.lock().ok())
+                .is_some_and(|state| state.snapshot.status == Some(crate::model::UsageStatus::AuthenticationRequired));
+            if needs_auth {
+                crate::codex::request_login();
+                return 0;
+            }
             let x = (lparam as u16) as i32;
             let mut client = empty_rect();
             GetClientRect(hwnd, &mut client);
@@ -702,16 +708,27 @@ pub(crate) fn mark_usage_retrying() {
     mark_usage_status(crate::model::UsageStatus::Retrying);
 }
 
+pub(crate) fn mark_usage_authentication_required() {
+    mark_usage_status(crate::model::UsageStatus::AuthenticationRequired);
+}
+
+pub(crate) fn mark_usage_authorizing() {
+    mark_usage_status(crate::model::UsageStatus::Authenticating);
+}
+
 fn mark_usage_status(status: crate::model::UsageStatus) {
     let Some(state) = STATE.get() else { return };
     let hwnd = match state.lock() {
         Ok(mut state) => {
-            if state.snapshot.primary.is_none() && state.snapshot.weekly.is_none() {
+            if matches!(status, crate::model::UsageStatus::AuthenticationRequired | crate::model::UsageStatus::Authenticating) {
+                state.snapshot = UsageSnapshot { primary: None, weekly: None, status: Some(status), sampled_at: None };
+            } else if state.snapshot.primary.is_none() && state.snapshot.weekly.is_none() {
                 state.snapshot = match status {
                     crate::model::UsageStatus::Connecting => UsageSnapshot::connecting(),
                     crate::model::UsageStatus::Retrying | crate::model::UsageStatus::Stale => {
                         UsageSnapshot::retrying()
                     }
+                    crate::model::UsageStatus::AuthenticationRequired | crate::model::UsageStatus::Authenticating => unreachable!(),
                 };
             } else {
                 state.snapshot.status = Some(status);
