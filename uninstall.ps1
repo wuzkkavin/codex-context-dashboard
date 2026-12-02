@@ -1,9 +1,17 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [switch]$PurgeSettings
 )
 
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+
+Write-Host '==========================================================' -ForegroundColor Cyan
+Write-Host ' Codex Context Dashboard 解除安裝程式' -ForegroundColor Cyan
+Write-Host ' ©Copyright WUZK Studio.' -ForegroundColor DarkGray
+Write-Host '==========================================================' -ForegroundColor Cyan
+Write-Host ''
+
 $appName = 'CodexTitlebarMeter'
 $installDirectory = [IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'Programs\CodexTitlebarMeter'))
 $localRoot = [IO.Path]::GetFullPath($env:LOCALAPPDATA)
@@ -14,9 +22,9 @@ if (-not $installDirectory.StartsWith($localRoot, [StringComparison]::OrdinalIgn
     throw 'Refusing to remove a directory outside LOCALAPPDATA.'
 }
 
-Get-CimInstance Win32_Process -Filter "Name = 'CodexTitlebarMeter.exe' OR Name = 'codex-titlebar-meter.exe'" |
-    Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($installDirectory, [StringComparison]::OrdinalIgnoreCase) } |
-    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Get-Process -Name 'CodexTitlebarMeter','codex-titlebar-meter' -ErrorAction SilentlyContinue |
+    ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }
+Start-Sleep -Milliseconds 300
 
 Remove-ItemProperty -Path $runKey -Name $appName -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $uninstallKey -Recurse -Force -ErrorAction SilentlyContinue
@@ -31,5 +39,4 @@ if ($PurgeSettings) {
     }
 }
 
-Write-Host 'Codex Titlebar Meter uninstalled.' -ForegroundColor Green
-
+Write-Host '[完成] 已移除 Codex Context Dashboard。' -ForegroundColor Green

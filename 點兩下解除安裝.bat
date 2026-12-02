@@ -2,19 +2,13 @@
 chcp 65001 >nul
 setlocal
 cd /d "%~dp0"
-echo ==========================================================
-echo  Codex Context Dashboard 解除安裝程式
-echo  (c) Copyright WUZK Studio.
-echo ==========================================================
-echo.
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0uninstall.ps1"
 if errorlevel 1 (
   echo.
-  echo [失敗] 解除安裝未完成，請查看上方訊息。
-  pause
+  echo [FAILED] Uninstall did not complete. Please check the messages above.
+  if not "%CCD_NO_PAUSE%"=="1" pause
   exit /b 1
 )
 echo.
-echo [完成] 已移除 Codex Context Dashboard。
-pause
+if not "%CCD_NO_PAUSE%"=="1" pause
 exit /b 0

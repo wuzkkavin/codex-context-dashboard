@@ -1,7 +1,15 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param()
 
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+
+Write-Host '==========================================================' -ForegroundColor Cyan
+Write-Host ' Codex Context Dashboard v0.2.1 一鍵安裝程式' -ForegroundColor Cyan
+Write-Host ' ©Copyright WUZK Studio.' -ForegroundColor DarkGray
+Write-Host '==========================================================' -ForegroundColor Cyan
+Write-Host ''
+
 $appName = 'CodexTitlebarMeter'
 $sourceDirectory = Split-Path -Parent $MyInvocation.MyCommand.Path
 $sourceExe = Join-Path $sourceDirectory 'codex-titlebar-meter.exe'
@@ -13,16 +21,17 @@ $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CodexTitlebarMeter'
 
 if (-not (Test-Path -LiteralPath $sourceExe -PathType Leaf)) {
-    throw "codex-titlebar-meter.exe must be next to install.ps1"
+    throw "找不到 codex-titlebar-meter.exe（需與 install.ps1 位於同一資料夾）"
 }
 if (-not (Test-Path -LiteralPath $sourceUninstaller -PathType Leaf)) {
-    throw "uninstall.ps1 must be next to install.ps1"
+    throw "找不到 uninstall.ps1（需與 install.ps1 位於同一資料夾）"
 }
 
-$runningProcesses = Get-CimInstance Win32_Process -Filter "Name = 'CodexTitlebarMeter.exe' OR Name = 'codex-titlebar-meter.exe'" |
-    Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($installDirectory, [StringComparison]::OrdinalIgnoreCase) }
-$runningProcesses | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-$runningProcesses | ForEach-Object { Wait-Process -Id $_.ProcessId -Timeout 5 -ErrorAction SilentlyContinue }
+$runningProcesses = Get-Process -Name 'CodexTitlebarMeter','codex-titlebar-meter' -ErrorAction SilentlyContinue
+if ($runningProcesses) {
+    $runningProcesses | ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }
+    Start-Sleep -Milliseconds 300
+}
 
 New-Item -ItemType Directory -Path $installDirectory -Force | Out-Null
 $copied = $false
@@ -38,7 +47,7 @@ for ($attempt = 1; $attempt -le 10; $attempt++) {
     }
 }
 if (-not $copied) {
-    throw 'Could not replace CodexTitlebarMeter.exe'
+    throw '無法覆蓋 CodexTitlebarMeter.exe，請先於工作管理員關閉舊版後再重試。'
 }
 Copy-Item -LiteralPath $sourceUninstaller -Destination $targetUninstaller -Force
 
@@ -56,4 +65,5 @@ Set-ItemProperty -Path $uninstallKey -Name NoModify -Value 1 -Type DWord
 Set-ItemProperty -Path $uninstallKey -Name NoRepair -Value 1 -Type DWord
 
 Start-Process -FilePath $targetExe -WindowStyle Hidden
-Write-Host 'Codex Titlebar Meter installed. It will follow Codex automatically.' -ForegroundColor Green
+Write-Host '[完成] Codex Context Dashboard v0.2.1 安裝並啟動完成！' -ForegroundColor Green
+Write-Host '       請切回 Codex 桌面版查看右上角儀表（下次開機會自動常駐）。' -ForegroundColor Gray
