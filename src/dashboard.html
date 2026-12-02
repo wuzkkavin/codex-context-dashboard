@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Codex 本機已記錄用量 — Context & Quota Dashboard</title>
+<style>
+  :root {
+    --bg: #0f1014;
+    --panel: #16171d;
+    --card: #1b1c24;
+    --card-hover: #21222d;
+    --border: rgba(255, 255, 255, 0.08);
+    --text: #eceef4;
+    --muted: #8b90a0;
+    --accent: #a78bfa;
+    --accent-2: #7c3aed;
+    --green: #34d399;
+    --amber: #fbbf24;
+    --red: #f87171;
+    --blue: #60a5fa;
+    --cell-0: #22232e;
+    --cell-1: #3b2d63;
+    --cell-2: #5b3fa6;
+    --cell-3: #7c3aed;
+    --cell-4: #a78bfa;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Microsoft JhengHei UI", "Segoe UI", system-ui, -apple-system, sans-serif;
+    font-size: 13px;
+    line-height: 1.5;
+    padding: 18px 20px 26px;
+    user-select: none;
+  }
+  .wrap { max-width: 960px; margin: 0 auto; }
+
+  /* Header */
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; margin-bottom: 14px;
+  }
+  .brand { display: flex; align-items: center; gap: 9px; font-size: 16px; font-weight: 700; }
+  .brand-bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; }
+  .brand-bars i { display: block; width: 3px; border-radius: 1.5px; background: var(--accent); }
+  .brand-bars i:nth-child(1) { height: 6px; opacity: .75; }
+  .brand-bars i:nth-child(2) { height: 14px; }
+  .brand-bars i:nth-child(3) { height: 10px; opacity: .88; }
+  .ver {
+    font-size: 11px; font-weight: 500; color: var(--muted);
+    background: rgba(255,255,255,.05); border: 1px solid var(--border);
+    border-radius: 999px; padding: 1px 8px;
+  }
+  .actions { display: flex; align-items: center; gap: 8px; }
+  .btn {
+    background: var(--card); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 5px 11px; font-size: 12px; cursor: pointer;
+    transition: .15s background, .15s border-color;
+  }
+  .btn:hover { background: var(--card-hover); border-color: rgba(255,255,255,.16); }
+
+  /* Tabs */
+  .tabs-bar {
+    display: flex; align-items: center; justify-content: space-between;
+    border-bottom: 1px solid var(--border); margin-bottom: 14px; gap: 12px;
+  }
+  .tabs { display: flex; gap: 4px; }
+  .tab {
+    background: transparent; color: var(--muted); border: none;
+    padding: 8px 14px; font-size: 13px; font-weight: 600; cursor: pointer;
+    border-bottom: 2px solid transparent; transition: .15s color, .15s border-color;
+  }
+  .tab:hover { color: var(--text); }
+  .tab.active { color: var(--text); border-bottom-color: var(--accent); }
+  .scan-time { font-size: 11px; color: var(--muted); }
+
+  /* Live Quota Banner */
+  .quota-banner {
+    background: linear-gradient(90deg, rgba(124, 58, 237, 0.14), rgba(52, 211, 153, 0.08));
+    border: 1px solid rgba(167, 139, 250, 0.22);
+    border-radius: 12px; padding: 12px 16px;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 14px; margin-bottom: 14px;
+  }
+  .quota-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+  .q-item { display: flex; align-items: center; gap: 8px; }
+  .q-ring { width: 28px; height: 28px; transform: rotate(-90deg); }
+  .q-ring circle { fill: none; stroke-width: 3.2; }
+  .q-ring .bg { stroke: rgba(255,255,255,.12); }
+  .q-ring .fg { stroke-linecap: round; transition: stroke-dashoffset .4s ease; }
+  .q-meta { display: flex; flex-direction: column; }
+  .q-val { font-size: 14px; font-weight: 700; line-height: 1.2; }
+  .q-sub { font-size: 11px; color: var(--muted); }
+  .plan-tag {
+    font-size: 12px; color: #c4b5fd; background: rgba(124,58,237,.18);
+    border: 1px solid rgba(167,139,250,.28); border-radius: 999px;
+    padding: 3px 10px; font-weight: 600;
+  }
+
+  /* 4 KPI Cards */
+  .kpi-grid {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px; margin-bottom: 12px;
+  }
+  @media (max-width: 740px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+  .kpi {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; padding: 12px 14px;
+  }
+  .kpi-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .kpi-label { font-size: 12px; color: var(--muted); }
+  .kpi-badge { font-size: 11px; font-weight: 600; color: var(--accent); }
+  .kpi-num { font-size: 24px; font-weight: 800; letter-spacing: -0.5px; margin-bottom: 4px; }
+  .kpi-sub { font-size: 11px; color: var(--muted); }
+  .kpi-cost { font-size: 11px; color: #c7cbda; margin-top: 2px; }
+
+  /* Cache Bar */
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; padding: 14px 16px; margin-bottom: 12px;
+  }
+  .cache-row {
+    display: flex; flex-wrap: wrap; justify-content: space-between;
+    align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px;
+  }
+  .cache-stats { display: flex; flex-wrap: wrap; gap: 14px; color: #cfd3e2; }
+  .cache-stats b { color: var(--text); font-weight: 700; }
+  .cache-rate { font-weight: 700; color: var(--accent); }
+  .bar-track {
+    height: 7px; border-radius: 999px; background: rgba(255,255,255,.08);
+    overflow: hidden; margin-bottom: 6px;
+  }
+  .bar-fill {
+    height: 100%; border-radius: 999px;
+    background: linear-gradient(90deg, #6d28d9, #a78bfa, #34d399);
+    transition: width .4s ease;
+  }
+  .hint { font-size: 11px; color: var(--muted); }
+
+  /* Heatmap */
+  .hm-head {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 10px; margin-bottom: 10px;
+  }
+  .hm-title { font-size: 14px; font-weight: 700; }
+  .hm-sub { font-size: 11px; color: var(--muted); margin-left: 8px; }
+  .seg {
+    display: inline-flex; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 8px; padding: 2px; gap: 2px;
+  }
+  .seg button {
+    background: transparent; border: none; color: var(--muted);
+    font-size: 11px; padding: 4px 9px; border-radius: 6px; cursor: pointer;
+  }
+  .seg button.active { background: var(--accent-2); color: #fff; font-weight: 600; }
+  .hm-scroll { overflow-x: auto; padding-bottom: 6px; }
+  .hm-grid { display: flex; gap: 3px; }
+  .hm-col { display: flex; flex-direction: column; gap: 3px; }
+  .hm-cell {
+    width: 12px; height: 12px; border-radius: 2.5px;
+    background: var(--cell-0); cursor: pointer;
+    transition: transform .1s ease, outline-color .1s ease;
+  }
+  .hm-cell:hover { transform: scale(1.25); outline: 1px solid #fff; z-index: 2; }
+  .hm-cell.sel { outline: 1.5px solid #fff; }
+  .hm-cell.l1 { background: var(--cell-1); }
+  .hm-cell.l2 { background: var(--cell-2); }
+  .hm-cell.l3 { background: var(--cell-3); }
+  .hm-cell.l4 { background: var(--cell-4); }
+  .hm-months {
+    display: flex; justify-content: space-between; font-size: 10px; color: var(--muted);
+    margin-top: 6px;
+  }
+  .hm-foot {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 10px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border);
+    font-size: 12px;
+  }
+  .legend { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); }
+  .legend span { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+
+  .day-detail {
+    margin-top: 10px; padding: 10px 12px; border-radius: 9px;
+    background: rgba(167, 139, 250, 0.08); border: 1px solid rgba(167, 139, 250, 0.24);
+    display: none; justify-content: space-between; flex-wrap: wrap; gap: 8px; font-size: 12px;
+  }
+  .day-detail.show { display: flex; }
+
+  /* Tables */
+  table { width: 100%; border-collapse: collapse; }
+  th, td {
+    text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border);
+    font-size: 12px;
+  }
+  th { color: var(--muted); font-weight: 600; font-size: 11px; }
+  tr:hover td { background: rgba(255,255,255,.025); }
+  .mono { font-family: "Cascadia Mono", "Consolas", monospace; }
+  .pill {
+    display: inline-block; padding: 1px 7px; border-radius: 999px;
+    font-size: 11px; font-weight: 600; background: rgba(167,139,250,.15); color: #c4b5fd;
+  }
+  .mini-bar {
+    width: 90px; height: 6px; border-radius: 999px; background: rgba(255,255,255,.08);
+    overflow: hidden; display: inline-block; vertical-align: middle; margin-right: 6px;
+  }
+  .mini-bar i { display: block; height: 100%; background: var(--accent); }
+  .hidden { display: none !important; }
+  .tooltip {
+    position: fixed; pointer-events: none; z-index: 999;
+    background: #0b0c10; color: var(--text); border: 1px solid rgba(255,255,255,.16);
+    border-radius: 8px; padding: 6px 10px; font-size: 11px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.55); display: none;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div class="brand">
+      <span class="brand-bars"><i></i><i></i><i></i></span>
+      <span>Codex 本機已記錄用量</span>
+      <span class="ver">v0.2.0 · zh-TW</span>
+    </div>
+    <div class="actions">
+      <button class="btn" id="btnRefresh">↻ 重新掃描</button>
+    </div>
+  </div>
+
+  <div class="tabs-bar">
+    <div class="tabs">
+      <button class="tab active" data-tab="overview">Token 統計</button>
+      <button class="tab" data-tab="models">依模型</button>
+      <button class="tab" data-tab="sessions">會話紀錄</button>
+    </div>
+    <div class="scan-time" id="scanTime">正在讀取本機紀錄…</div>
+  </div>
+
+  <!-- Live Quota + Context Strip -->
+  <div class="quota-banner">
+    <div class="quota-pills" id="quotaPills"></div>
+    <div class="plan-tag" id="activeModelTag">Codex Desktop · 即時同步</div>
+  </div>
+
+  <!-- Tab 1: Overview -->
+  <div id="tab-overview">
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="kpi-head"><span class="kpi-label">累計處理 Token</span><span class="kpi-badge">Total</span></div>
+        <div class="kpi-num" id="kpiTotal">--</div>
+        <div class="kpi-sub" id="kpiTotalSub">--</div>
+        <div class="kpi-cost" id="kpiTotalCost">--</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-head"><span class="kpi-label">今日使用</span><span class="kpi-badge" style="color:var(--blue)">Today</span></div>
+        <div class="kpi-num" id="kpiToday">--</div>
+        <div class="kpi-sub" id="kpiTodaySub">--</div>
+        <div class="kpi-cost" id="kpiTodayCost">--</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-head"><span class="kpi-label">本月使用</span><span class="kpi-badge" style="color:var(--green)">Month</span></div>
+        <div class="kpi-num" id="kpiMonth">--</div>
+        <div class="kpi-sub" id="kpiMonthSub">--</div>
+        <div class="kpi-cost" id="kpiMonthCost">--</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-head"><span class="kpi-label">年度使用</span><span class="kpi-badge" style="color:var(--amber)">Year</span></div>
+        <div class="kpi-num" id="kpiYear">--</div>
+        <div class="kpi-sub" id="kpiYearSub">--</div>
+        <div class="kpi-cost" id="kpiYearCost">--</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="cache-row">
+        <div class="cache-stats">
+          <span>新輸入未快取 <b id="stUncached">--</b></span>
+          <span>快取讀取 <b id="stCached">--</b></span>
+          <span>總輸入含快取 <b id="stTotalIn">--</b></span>
+          <span>輸出 <b id="stOutput">--</b></span>
+          <span>推理 <b id="stReason">--</b></span>
+        </div>
+        <div class="cache-rate">快取讀取占比 <span id="stCacheRate">--%</span></div>
+      </div>
+      <div class="bar-track"><div class="bar-fill" id="cacheBar" style="width:0%"></div></div>
+      <div class="hint">資料直接讀取自本機 <code>~/.codex/sessions</code>，費用為依公開 API 定價推估之參考值（1 USD ≈ HK$7.8 / NT$32）。</div>
+    </div>
+
+    <div class="card">
+      <div class="hm-head">
+        <div>
+          <span class="hm-title">Token 活動</span>
+          <span class="hm-sub" id="hmRange">--</span>
+        </div>
+        <div class="seg" id="hmMode">
+          <button class="active" data-days="365">年度熱力圖</button>
+          <button data-days="90">近 90 天</button>
+          <button data-days="30">近 30 天</button>
+        </div>
+      </div>
+      <div class="hm-scroll"><div class="hm-grid" id="hmGrid"></div></div>
+      <div class="hm-months" id="hmMonths"></div>
+      <div class="day-detail" id="dayDetail"></div>
+      <div class="hm-foot">
+        <div id="hmSummary">--</div>
+        <div class="legend">
+          少
+          <span style="background:var(--cell-0)"></span>
+          <span style="background:var(--cell-1)"></span>
+          <span style="background:var(--cell-2)"></span>
+          <span style="background:var(--cell-3)"></span>
+          <span style="background:var(--cell-4)"></span>
+          多
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tab 2: By Model -->
+  <div id="tab-models" class="hidden">
+    <div class="card">
+      <table>
+        <thead>
+          <tr>
+            <th>模型</th>
+            <th>總 Token</th>
+            <th>占比</th>
+            <th>請求次數</th>
+            <th>快取命中率</th>
+            <th>輸出 Token</th>
+            <th>等效參考費用</th>
+          </tr>
+        </thead>
+        <tbody id="modelsBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Tab 3: Sessions -->
+  <div id="tab-sessions" class="hidden">
+    <div class="card">
+      <table>
+        <thead>
+          <tr>
+            <th>專案 / 會話</th>
+            <th>模型</th>
+            <th>目前上下文</th>
+            <th>累計 Token</th>
+            <th>快取讀取</th>
+            <th>等效費用</th>
+            <th>最後活動</th>
+          </tr>
+        </thead>
+        <tbody id="sessionsBody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="tooltip" id="tooltip"></div>
+
+<script>
+const HKD_RATE = 7.8;
+const TWD_RATE = 32.0;
+let gData = null;
+let gDays = 365;
+
+function fmtTok(n) {
+  if (!n) return '0';
+  if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B';
+  if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
+  if (n >= 1e3) return (n / 1e3).toFixed(1) + 'K';
+  return String(n);
+}
+function fmtExact(n) { return (n || 0).toLocaleString('en-US'); }
+function fmtCost(usd) {
+  const u = usd || 0;
+  return `≈ $${u.toFixed(2)} (HK$${Math.round(u * HKD_RATE)} / NT$${Math.round(u * TWD_RATE)})`;
+}
+function ringSvg(pct, color) {
+  const r = 10.5, c = 2 * Math.PI * r;
+  const clamped = Math.max(0, Math.min(100, pct || 0));
+  const off = c * (1 - clamped / 100);
+  return `<svg class="q-ring" viewBox="0 0 28 28">
+    <circle class="bg" cx="14" cy="14" r="${r}"/>
+    <circle class="fg" cx="14" cy="14" r="${r}" stroke="${color}" stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${off.toFixed(2)}"/>
+  </svg>`;
+}
+function quotaColor(pct) {
+  if (pct <= 10) return '#f87171';
+  if (pct <= 20) return '#fbbf24';
+  return '#34d399';
+}
+function ctxColor(pct) {
+  if (pct >= 90) return '#f87171';
+  if (pct >= 75) return '#fbbf24';
+  return '#e5e7eb';
+}
+function fmtReset(iso, isWeekly) {
+  if (!iso) return '--';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '--';
+  if (isWeekly) return `${d.getMonth() + 1}月${d.getDate()}日重置`;
+  return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}重置`;
+}
+
+function renderQuota(q, a) {
+  const el = document.getElementById('quotaPills');
+  const items = [];
+  if (q && q.primary) {
+    const p = q.primary.remaining_percent;
+    const hrs = Math.round((q.primary.duration_minutes || 300) / 60);
+    items.push(`<div class="q-item">${ringSvg(p, quotaColor(p))}<div class="q-meta"><span class="q-val">${p}% · ${hrs}小時額度</span><span class="q-sub">${fmtReset(q.primary.resets_at, false)}</span></div></div>`);
+  }
+  if (q && q.weekly) {
+    const p = q.weekly.remaining_percent;
+    items.push(`<div class="q-item">${ringSvg(p, quotaColor(p))}<div class="q-meta"><span class="q-val">${p}% · 1週額度</span><span class="q-sub">${fmtReset(q.weekly.resets_at, true)}</span></div></div>`);
+  }
+  if (a.active_context_percent !== null && a.active_context_percent !== undefined) {
+    const cp = a.active_context_percent;
+    items.push(`<div class="q-item">${ringSvg(cp, ctxColor(cp))}<div class="q-meta"><span class="q-val">${cp}% · 對話上下文</span><span class="q-sub">${fmtTok(a.active_context_used)} / ${fmtTok(a.active_context_window)}</span></div></div>`);
+  }
+  if (a.recent_tokens_per_sec) {
+    items.push(`<div class="q-item"><div class="q-meta"><span class="q-val" style="color:#fbbf24">⚡ ${a.recent_tokens_per_sec.toFixed(1)} tok/s</span><span class="q-sub">最近生成速度</span></div></div>`);
+  }
+  if (items.length === 0) {
+    items.push(`<div class="q-item"><div class="q-meta"><span class="q-val">連線讀取中…</span><span class="q-sub">等待 Codex 回報額度</span></div></div>`);
+  }
+  el.innerHTML = items.join('');
+  document.getElementById('activeModelTag').textContent =
+    a.active_model ? `目前模型：${a.active_model} · ${a.session_count} 個會話` : `Codex Desktop · ${a.session_count} 個會話`;
+}
+
+function renderOverview(a) {
+  document.getElementById('kpiTotal').textContent = fmtTok(a.total.total_tokens);
+  document.getElementById('kpiTotalSub').textContent = `${fmtExact(a.total.total_tokens)} Tokens · ${a.total.requests} 次請求`;
+  document.getElementById('kpiTotalCost').textContent = fmtCost(a.total.estimated_cost_usd);
+
+  document.getElementById('kpiToday').textContent = fmtTok(a.today.total_tokens);
+  document.getElementById('kpiTodaySub').textContent = `${a.today.requests} 次請求`;
+  document.getElementById('kpiTodayCost').textContent = fmtCost(a.today.estimated_cost_usd);
+
+  document.getElementById('kpiMonth').textContent = fmtTok(a.month.total_tokens);
+  document.getElementById('kpiMonthSub').textContent = `${a.month.requests} 次請求`;
+  document.getElementById('kpiMonthCost').textContent = fmtCost(a.month.estimated_cost_usd);
+
+  document.getElementById('kpiYear').textContent = fmtTok(a.year.total_tokens);
+  document.getElementById('kpiYearSub').textContent = `${a.active_days} 天有活躍紀錄`;
+  document.getElementById('kpiYearCost').textContent = fmtCost(a.year.estimated_cost_usd);
+
+  const uncached = Math.max(0, (a.total.input_tokens || 0) - (a.total.cached_input_tokens || 0));
+  document.getElementById('stUncached').textContent = fmtTok(uncached);
+  document.getElementById('stCached').textContent = fmtTok(a.total.cached_input_tokens);
+  document.getElementById('stTotalIn').textContent = fmtTok(a.total.input_tokens);
+  document.getElementById('stOutput').textContent = fmtTok(a.total.output_tokens);
+  document.getElementById('stReason').textContent = fmtTok(a.total.reasoning_output_tokens);
+  const rate = (a.cache_hit_rate_percent || 0).toFixed(1);
+  document.getElementById('stCacheRate').textContent = `${rate}%`;
+  document.getElementById('cacheBar').style.width = `${Math.min(100, a.cache_hit_rate_percent || 0)}%`;
+
+  renderHeatmap(a);
+}
+
+function renderHeatmap(a) {
+  const byDate = new Map();
+  let maxTok = 0;
+  for (const d of (a.daily || [])) {
+    byDate.set(d.date, d);
+    if (d.total_tokens > maxTok) maxTok = d.total_tokens;
+  }
+
+  const end = new Date();
+  end.setHours(0, 0, 0, 0);
+  const start = new Date(end);
+  start.setDate(start.getDate() - (gDays - 1));
+  // align start to Sunday
+  start.setDate(start.getDate() - start.getDay());
+
+  const grid = document.getElementById('hmGrid');
+  grid.innerHTML = '';
+  const tooltip = document.getElementById('tooltip');
+  const months = [];
+  let lastMonth = -1;
+  let rangeTok = 0, rangeCost = 0, rangeActive = 0;
+
+  let cur = new Date(start);
+  while (cur <= end) {
+    const col = document.createElement('div');
+    col.className = 'hm-col';
+    if (cur.getMonth() !== lastMonth) {
+      months.push(`${cur.getMonth() + 1}月`);
+      lastMonth = cur.getMonth();
+    }
+    for (let dow = 0; dow < 7; dow++) {
+      const cell = document.createElement('div');
+      cell.className = 'hm-cell';
+      if (cur > end) {
+        cell.style.visibility = 'hidden';
+      } else {
+        const key = `${cur.getFullYear()}-${String(cur.getMonth()+1).padStart(2,'0')}-${String(cur.getDate()).padStart(2,'0')}`;
+        const rec = byDate.get(key);
+        const tok = rec ? rec.total_tokens : 0;
+        if (tok > 0) {
+          rangeTok += tok;
+          rangeCost += rec.estimated_cost_usd || 0;
+          rangeActive++;
+          const ratio = maxTok > 0 ? tok / maxTok : 0;
+          const lvl = ratio > 0.72 ? 'l4' : ratio > 0.4 ? 'l3' : ratio > 0.15 ? 'l2' : 'l1';
+          cell.classList.add(lvl);
+        }
+        cell.addEventListener('mouseenter', (e) => {
+          tooltip.innerHTML = `<b>${key}</b><br>Token：${fmtTok(tok)} (${fmtExact(tok)})` +
+            (rec ? `<br>請求：${rec.requests} 次 · ${fmtCost(rec.estimated_cost_usd)}` : '<br>無活動紀錄');
+          tooltip.style.display = 'block';
+          tooltip.style.left = Math.min(window.innerWidth - 240, e.clientX + 12) + 'px';
+          tooltip.style.top = (e.clientY - 54) + 'px';
+        });
+        cell.addEventListener('mouseleave', () => { tooltip.style.display = 'none'; });
+        cell.addEventListener('click', () => {
+          document.querySelectorAll('.hm-cell.sel').forEach(x => x.classList.remove('sel'));
+          cell.classList.add('sel');
+          const detail = document.getElementById('dayDetail');
+          if (rec) {
+            const unc = Math.max(0, rec.input_tokens - rec.cached_input_tokens);
+            detail.innerHTML = `<span><b>${key}</b> 明細：總計 <b>${fmtTok(rec.total_tokens)}</b>（未快取 ${fmtTok(unc)} / 快取 ${fmtTok(rec.cached_input_tokens)} / 輸出 ${fmtTok(rec.output_tokens)}）</span><span>${rec.requests} 次請求 · ${fmtCost(rec.estimated_cost_usd)}</span>`;
+          } else {
+            detail.innerHTML = `<span><b>${key}</b>：當天無 Codex 使用紀錄</span>`;
+          }
+          detail.classList.add('show');
+        });
+      }
+      col.appendChild(cell);
+      cur.setDate(cur.getDate() + 1);
+    }
+    grid.appendChild(col);
+  }
+
+  document.getElementById('hmRange').textContent =
+    a.first_active_date ? `首次紀錄：${a.first_active_date}` : '尚無紀錄';
+  document.getElementById('hmMonths').innerHTML = months.map(m => `<span>${m}</span>`).join('');
+  document.getElementById('hmSummary').textContent =
+    `區間合計：${fmtTok(rangeTok)} Tokens · ${fmtCost(rangeCost)} · 活躍 ${rangeActive} 天`;
+}
+
+function renderModels(a) {
+  const tbody = document.getElementById('modelsBody');
+  const totalTok = a.total.total_tokens || 1;
+  tbody.innerHTML = (a.by_model || []).map(m => {
+    const b = m.bucket;
+    const share = (b.total_tokens / totalTok * 100);
+    const cachePct = b.input_tokens > 0 ? (b.cached_input_tokens / b.input_tokens * 100).toFixed(1) : '0.0';
+    return `<tr>
+      <td><span class="pill">${m.model}</span></td>
+      <td class="mono"><b>${fmtTok(b.total_tokens)}</b></td>
+      <td><span class="mini-bar"><i style="width:${Math.min(100, share).toFixed(1)}%"></i></span>${share.toFixed(1)}%</td>
+      <td class="mono">${fmtExact(b.requests)}</td>
+      <td class="mono">${cachePct}%</td>
+      <td class="mono">${fmtTok(b.output_tokens)}</td>
+      <td>${fmtCost(b.estimated_cost_usd)}</td>
+    </tr>`;
+  }).join('') || `<tr><td colspan="7" style="text-align:center;color:var(--muted)">尚無模型統計資料</td></tr>`;
+}
+
+function renderSessions(a) {
+  const tbody = document.getElementById('sessionsBody');
+  tbody.innerHTML = (a.sessions || []).slice(0, 50).map(s => {
+    const ctx = s.context_percent !== null && s.context_percent !== undefined
+      ? `<span style="color:${ctxColor(s.context_percent)};font-weight:700">${s.context_percent}%</span> <span class="hint">(${fmtTok(s.context_used)}/${fmtTok(s.context_window)})</span>`
+      : '<span class="hint">--</span>';
+    return `<tr>
+      <td title="${s.cwd}"><b>${s.project_name}</b></td>
+      <td><span class="pill">${s.model}</span></td>
+      <td>${ctx}</td>
+      <td class="mono"><b>${fmtTok(s.total_tokens)}</b></td>
+      <td class="mono">${fmtTok(s.cached_input_tokens)}</td>
+      <td>${fmtCost(s.estimated_cost_usd)}</td>
+      <td class="mono" style="color:var(--muted)">${s.last_active || '--'}</td>
+    </tr>`;
+  }).join('') || `<tr><td colspan="7" style="text-align:center;color:var(--muted)">尚無會話紀錄</td></tr>`;
+}
+
+async function loadData(force = false) {
+  try {
+    const res = await fetch(force ? '/api/refresh' : '/api/stats', { method: force ? 'POST' : 'GET' });
+    gData = await res.json();
+    renderQuota(gData.quota, gData.analytics);
+    renderOverview(gData.analytics);
+    renderModels(gData.analytics);
+    renderSessions(gData.analytics);
+    document.getElementById('scanTime').textContent = `更新時間：${gData.analytics.scanned_at || '--'}`;
+  } catch (e) {
+    document.getElementById('scanTime').textContent = '連線失敗，稍後重試…';
+  }
+}
+
+document.querySelectorAll('.tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    const t = btn.dataset.tab;
+    ['overview', 'models', 'sessions'].forEach(k => {
+      document.getElementById('tab-' + k).classList.toggle('hidden', k !== t);
+    });
+  });
+});
+
+document.querySelectorAll('#hmMode button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#hmMode button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    gDays = Number(btn.dataset.days || 365);
+    if (gData) renderHeatmap(gData.analytics);
+  });
+});
+
+document.getElementById('btnRefresh').addEventListener('click', () => loadData(true));
+loadData(false);
+setInterval(() => loadData(false), 10000);
+</script>
+</body>
+</html>

@@ -46,11 +46,11 @@ New-Item -Path $runKey -Force | Out-Null
 Set-ItemProperty -Path $runKey -Name $appName -Value ('"{0}"' -f $targetExe)
 
 New-Item -Path $uninstallKey -Force | Out-Null
-Set-ItemProperty -Path $uninstallKey -Name DisplayName -Value 'Codex Titlebar Meter'
-Set-ItemProperty -Path $uninstallKey -Name DisplayVersion -Value '0.1.5'
-Set-ItemProperty -Path $uninstallKey -Name Publisher -Value 'ConfigCrate'
+Set-ItemProperty -Path $uninstallKey -Name DisplayName -Value 'Codex Context Dashboard'
+Set-ItemProperty -Path $uninstallKey -Name DisplayVersion -Value '0.2.0'
+Set-ItemProperty -Path $uninstallKey -Name Publisher -Value 'wuzkkavin'
 Set-ItemProperty -Path $uninstallKey -Name InstallLocation -Value $installDirectory
-Set-ItemProperty -Path $uninstallKey -Name URLInfoAbout -Value 'https://configcrate.com/'
+Set-ItemProperty -Path $uninstallKey -Name URLInfoAbout -Value 'https://github.com/wuzkkavin/codex-context-dashboard'
 Set-ItemProperty -Path $uninstallKey -Name UninstallString -Value ('powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{0}"' -f $targetUninstaller)
 Set-ItemProperty -Path $uninstallKey -Name NoModify -Value 1 -Type DWord
 Set-ItemProperty -Path $uninstallKey -Name NoRepair -Value 1 -Type DWord

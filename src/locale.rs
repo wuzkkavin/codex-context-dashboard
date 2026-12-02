@@ -9,6 +9,7 @@ const LOCALE_NAME_CAPACITY: usize = 85;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AppLocale {
+    TraditionalChinese,
     Chinese,
     English,
 }
@@ -25,6 +26,9 @@ impl AppLocale {
         let duration = self.duration_label(window.duration_minutes);
         let reset = self.reset_label(window);
         match self {
+            Self::TraditionalChinese => {
+                format!("{duration}額度 {}% · {reset}重置", window.remaining_percent)
+            }
             Self::Chinese => format!("{duration}额度 {}% · {reset}重置", window.remaining_percent),
             Self::English => format!(
                 "{duration} quota {}% · resets {reset}",
@@ -35,6 +39,15 @@ impl AppLocale {
 
     pub fn status_text(self, status: UsageStatus) -> &'static str {
         match (self, status) {
+            (Self::TraditionalChinese, UsageStatus::Connecting) => "正在讀取 Codex 用量…",
+            (Self::TraditionalChinese, UsageStatus::Retrying) => "暫時無法讀取用量，正在重試…",
+            (Self::TraditionalChinese, UsageStatus::Stale) => "資料已過期 · 正在重連",
+            (Self::TraditionalChinese, UsageStatus::AuthenticationRequired) => {
+                "需要連接帳號 · 點擊授權"
+            }
+            (Self::TraditionalChinese, UsageStatus::Authenticating) => {
+                "請在瀏覽器中完成 Codex 登入"
+            }
             (Self::Chinese, UsageStatus::Connecting) => "正在读取 Codex 用量…",
             (Self::Chinese, UsageStatus::Retrying) => "暂时无法读取用量，正在重试…",
             (Self::Chinese, UsageStatus::Stale) => "数据已过期 · 正在重连",
@@ -42,15 +55,26 @@ impl AppLocale {
             (Self::English, UsageStatus::Retrying) => "Usage unavailable. Retrying…",
             (Self::English, UsageStatus::Stale) => "Usage stale · reconnecting",
             (Self::Chinese, UsageStatus::AuthenticationRequired) => "需要连接账号 · 点击授权",
-            (Self::English, UsageStatus::AuthenticationRequired) => "Connect account · click to sign in",
+            (Self::English, UsageStatus::AuthenticationRequired) => {
+                "Connect account · click to sign in"
+            }
             (Self::Chinese, UsageStatus::Authenticating) => "请在浏览器中完成 Codex 登录",
             (Self::English, UsageStatus::Authenticating) => "Complete Codex sign-in in your browser",
         }
     }
 
     fn from_language_tag(tag: &str) -> Self {
-        if tag.trim().to_ascii_lowercase().starts_with("zh") {
-            Self::Chinese
+        let normalized = tag.trim().to_ascii_lowercase().replace('_', "-");
+        if normalized.starts_with("zh") {
+            if normalized.contains("tw")
+                || normalized.contains("hk")
+                || normalized.contains("mo")
+                || normalized.contains("hant")
+            {
+                Self::TraditionalChinese
+            } else {
+                Self::Chinese
+            }
         } else {
             Self::English
         }
@@ -58,13 +82,19 @@ impl AppLocale {
 
     fn duration_label(self, minutes: u64) -> String {
         match self {
+            Self::TraditionalChinese if minutes == 10_080 => "1週".to_string(),
             Self::Chinese if minutes == 10_080 => "1周".to_string(),
             Self::English if minutes == 10_080 => "1 week".to_string(),
-            Self::Chinese if minutes >= 1_440 && minutes.is_multiple_of(1_440) => {
+            Self::TraditionalChinese | Self::Chinese
+                if minutes >= 1_440 && minutes.is_multiple_of(1_440) =>
+            {
                 format!("{}天", minutes / 1_440)
             }
             Self::English if minutes >= 1_440 && minutes.is_multiple_of(1_440) => {
                 plural(minutes / 1_440, "day")
+            }
+            Self::TraditionalChinese if minutes >= 60 && minutes.is_multiple_of(60) => {
+                format!("{}小時", minutes / 60)
             }
             Self::Chinese if minutes >= 60 && minutes.is_multiple_of(60) => {
                 format!("{}小时", minutes / 60)
@@ -72,6 +102,7 @@ impl AppLocale {
             Self::English if minutes >= 60 && minutes.is_multiple_of(60) => {
                 plural(minutes / 60, "hour")
             }
+            Self::TraditionalChinese => "目前".to_string(),
             Self::Chinese => "当前".to_string(),
             Self::English => "Current".to_string(),
         }
@@ -80,7 +111,9 @@ impl AppLocale {
     fn reset_label(self, window: &LimitWindow) -> String {
         match (self, window.resets_at.as_ref()) {
             (_, None) => "--".to_string(),
-            (Self::Chinese, Some(reset)) if window.duration_minutes >= 1_440 => {
+            (Self::TraditionalChinese | Self::Chinese, Some(reset))
+                if window.duration_minutes >= 1_440 =>
+            {
                 format!("{}月{}日", reset.month(), reset.day())
             }
             (Self::English, Some(reset)) if window.duration_minutes >= 1_440 => {
