@@ -293,7 +293,7 @@ fn app_profile_dir() -> Option<PathBuf> {
         PathBuf::from(local)
             .join("ConfigCrate")
             .join("CodexTitlebarMeter")
-            .join("dashboard-profile"),
+            .join("dashboard-clean"),
     )
 }
 
@@ -408,8 +408,12 @@ pub fn toggle_or_switch_panel(section: PanelSection, anchor_x: i32, anchor_y: i3
                 cmd.arg(format!("--user-data-dir={}", dir.display()));
             }
             cmd.arg(format!("--app={url}"))
+                .arg("--bwsi")
+                .arg("--disable-extensions")
+                .arg("--disable-sync")
                 .arg("--no-first-run")
                 .arg("--no-default-browser-check")
+                .arg("--disable-features=msImplicitSignIn,msEdgeFRE,msAccountConsistency")
                 .arg(format!("--window-position={dip_x},{dip_y}"))
                 .arg(format!("--window-size={dip_w},{dip_h}"));
             let _ = cmd.spawn();
