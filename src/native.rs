@@ -103,8 +103,16 @@ impl Palette {
 
 #[derive(Clone, Copy, Default)]
 struct HitZones {
+    quota: Option<(i32, i32)>,
+    context: Option<(i32, i32)>,
+    speed: Option<(i32, i32)>,
+    tokens: Option<(i32, i32)>,
     cli: Option<(i32, i32)>,
     menu: Option<(i32, i32)>,
+}
+
+fn hit_contains(zone: Option<(i32, i32)>, x: i32) -> Option<i32> {
+    zone.and_then(|(l, r)| (x >= l && x <= r).then_some((l + r) / 2))
 }
 
 struct AppState {
@@ -267,6 +275,7 @@ unsafe extern "system" fn window_proc(
             TRUE as LRESULT
         }
         WM_TIMER if wparam == TRACK_TIMER => {
+            crate::dashboard::poll_panel_lifecycle(hwnd);
             track_codex_window();
             0
         }
@@ -290,17 +299,11 @@ unsafe extern "system" fn window_proc(
                 })
                 .unwrap_or((false, HitZones::default(), None));
 
-            if let Some((l, r)) = hit_zones.menu
-                && x >= l
-                && x <= r
-            {
+            if hit_contains(hit_zones.menu, x).is_some() {
                 cycle_palette(hwnd);
                 return 0;
             }
-            if let Some((l, r)) = hit_zones.cli
-                && x >= l
-                && x <= r
-            {
+            if hit_contains(hit_zones.cli, x).is_some() {
                 crate::dashboard::launch_codex_cli(active_cwd);
                 return 0;
             }
@@ -308,8 +311,26 @@ unsafe extern "system" fn window_proc(
                 crate::codex::request_login();
                 return 0;
             }
-            // Clicking anywhere on quota / context / speed / total tokens opens the full Dashboard!
-            crate::dashboard::open_dashboard();
+
+            let (section, local_center_x) = if let Some(cx) = hit_contains(hit_zones.quota, x) {
+                (crate::dashboard::PanelSection::Quota, cx)
+            } else if let Some(cx) = hit_contains(hit_zones.context, x) {
+                (crate::dashboard::PanelSection::Sessions, cx)
+            } else if let Some(cx) = hit_contains(hit_zones.speed, x) {
+                (crate::dashboard::PanelSection::Models, cx)
+            } else if let Some(cx) = hit_contains(hit_zones.tokens, x) {
+                (crate::dashboard::PanelSection::Overview, cx)
+            } else {
+                (crate::dashboard::PanelSection::Overview, x)
+            };
+
+            let mut overlay_rect = empty_rect();
+            GetWindowRect(hwnd, &mut overlay_rect);
+            let dpi = GetDpiForWindow(hwnd).max(96);
+            let scale = dpi as f32 / 96.0_f32;
+            let anchor_x = overlay_rect.left + local_center_x;
+            let anchor_y = overlay_rect.bottom;
+            crate::dashboard::toggle_or_switch_panel(section, anchor_x, anchor_y, scale);
             0
         }
         WM_LBUTTONDBLCLK => {
@@ -1050,6 +1071,7 @@ unsafe fn paint(hwnd: HWND) {
             let chip_w = icon_w + text_w;
             if right_cursor - chip_w >= (4.0 * scale) as i32 {
                 let chip_l = right_cursor - chip_w;
+                hit_zones.tokens = Some((chip_l, right_cursor));
                 draw_bars_icon(pixels, width, height, chip_l as f32 + 2.0 * scale, cy, scale, accent);
                 GdiFlush();
                 SelectObject(mem_dc, main_font as HGDIOBJ);
@@ -1067,6 +1089,7 @@ unsafe fn paint(hwnd: HWND) {
             let chip_w = icon_w + text_w;
             if right_cursor - chip_w >= (140.0 * scale) as i32 {
                 let chip_l = right_cursor - chip_w;
+                hit_zones.speed = Some((chip_l, right_cursor));
                 draw_lightning_aa(pixels, width, height, chip_l as f32, cy, scale);
                 GdiFlush();
                 SelectObject(mem_dc, label_font as HGDIOBJ);
@@ -1084,6 +1107,7 @@ unsafe fn paint(hwnd: HWND) {
             let chip_w = ring_box + text_w;
             if right_cursor - chip_w >= (72.0 * scale) as i32 {
                 let chip_l = right_cursor - chip_w;
+                hit_zones.context = Some((chip_l, right_cursor));
                 let ring_color = if ctx_pct >= 90 {
                     (248, 113, 113)
                 } else if ctx_pct >= 75 {
@@ -1113,6 +1137,8 @@ unsafe fn paint(hwnd: HWND) {
         // 5. Weekly Quota Ring (🟢 69% 7d)
         let is_stale = snapshot_is_stale(&snapshot, Local::now().timestamp());
         let sup_gap = (2.0 * scale).round() as i32;
+        let mut quota_right: Option<i32> = None;
+        let mut quota_left: Option<i32> = None;
         if let Some(weekly) = snapshot.weekly.as_ref() {
             let pct_str = format!("{}%", weekly.remaining_percent);
             let sup_str = "7d";
@@ -1124,6 +1150,8 @@ unsafe fn paint(hwnd: HWND) {
             let chip_w = ring_box + pct_w + sup_gap + sup_w;
             if right_cursor - chip_w >= (2.0 * scale) as i32 {
                 let chip_l = right_cursor - chip_w;
+                quota_right = Some(right_cursor);
+                quota_left = Some(chip_l);
                 let ring_c = if is_stale {
                     (130, 134, 144)
                 } else {
@@ -1171,6 +1199,10 @@ unsafe fn paint(hwnd: HWND) {
             let chip_w = ring_box + pct_w + sup_gap + sup_w;
             if right_cursor - chip_w >= 0 {
                 let chip_l = right_cursor - chip_w;
+                if quota_right.is_none() {
+                    quota_right = Some(right_cursor);
+                }
+                quota_left = Some(chip_l);
                 let ring_c = if is_stale {
                     (130, 134, 144)
                 } else {
@@ -1202,6 +1234,9 @@ unsafe fn paint(hwnd: HWND) {
                     rgb(142, 148, 162),
                 );
             }
+        }
+        if let (Some(ql), Some(qr)) = (quota_left, quota_right) {
+            hit_zones.quota = Some((ql, qr));
         }
     }
 

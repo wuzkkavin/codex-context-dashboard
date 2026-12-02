@@ -221,18 +221,20 @@
     <div class="brand">
       <span class="brand-bars"><i></i><i></i><i></i></span>
       <span>Codex 本機已記錄用量</span>
-      <span class="ver">v0.2.1 · zh-TW</span>
+      <span class="ver">v0.2.2 · zh-TW</span>
     </div>
     <div class="actions">
       <button class="btn" id="btnRefresh">↻ 重新掃描</button>
+      <button class="btn" id="btnClose" title="關閉 (Esc)">✕</button>
     </div>
   </div>
 
   <div class="tabs-bar">
     <div class="tabs">
       <button class="tab active" data-tab="overview">Token 統計</button>
+      <button class="tab" data-tab="quota">配額詳情</button>
       <button class="tab" data-tab="models">依模型</button>
-      <button class="tab" data-tab="sessions">會話紀錄</button>
+      <button class="tab" data-tab="sessions">會話與上下文</button>
     </div>
     <div class="scan-time" id="scanTime">正在讀取本機紀錄…</div>
   </div>
@@ -314,6 +316,13 @@
           多
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Tab 1b: Quota Detail -->
+  <div id="tab-quota" class="hidden">
+    <div class="card" id="quotaDetailCard">
+      <div class="hint">正在讀取 Codex 額度詳情…</div>
     </div>
   </div>
 
@@ -584,11 +593,62 @@ function renderSessions(a) {
   }).join('') || `<tr><td colspan="7" style="text-align:center;color:var(--muted)">尚無會話紀錄</td></tr>`;
 }
 
+function renderQuotaDetail(q, a) {
+  const el = document.getElementById('quotaDetailCard');
+  if (!el) return;
+  const rows = [];
+  if (q && q.primary) {
+    const p = q.primary.remaining_percent;
+    const hrs = Math.round((q.primary.duration_minutes || 300) / 60);
+    rows.push(`<div style="margin-bottom:16px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+        <span style="font-size:15px;font-weight:700">${hrs} 小時滾動配額</span>
+        <span style="font-size:18px;font-weight:800;color:${quotaColor(p)}">${p}% 剩餘</span>
+      </div>
+      <div class="bar-track" style="height:10px"><div class="bar-fill" style="width:${p}%;background:${quotaColor(p)}"></div></div>
+      <div class="hint" style="margin-top:4px">重置時間：${fmtReset(q.primary.resets_at, false)}</div>
+    </div>`);
+  }
+  if (q && q.weekly) {
+    const p = q.weekly.remaining_percent;
+    rows.push(`<div style="margin-bottom:16px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+        <span style="font-size:15px;font-weight:700">1 週總配額（7d）</span>
+        <span style="font-size:18px;font-weight:800;color:${quotaColor(p)}">${p}% 剩餘</span>
+      </div>
+      <div class="bar-track" style="height:10px"><div class="bar-fill" style="width:${p}%;background:${quotaColor(p)}"></div></div>
+      <div class="hint" style="margin-top:4px">重置時間：${fmtReset(q.weekly.resets_at, true)}</div>
+    </div>`);
+  }
+  if (a.active_context_percent !== null && a.active_context_percent !== undefined) {
+    const cp = a.active_context_percent;
+    rows.push(`<div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+        <span style="font-size:14px;font-weight:700">目前最新會話上下文窗口</span>
+        <span style="font-size:15px;font-weight:700;color:${ctxColor(cp)}">${cp}% (${fmtTok(a.active_context_used)} / ${fmtTok(a.active_context_window)})</span>
+      </div>
+      <div class="bar-track" style="height:8px"><div class="bar-fill" style="width:${cp}%;background:${ctxColor(cp)}"></div></div>
+    </div>`);
+  }
+  el.innerHTML = rows.join('') || '<div class="hint">尚無配額資料，請確認 Codex 帳號已授權。</div>';
+}
+
+function switchTab(t) {
+  const valid = ['overview', 'quota', 'models', 'sessions'];
+  const target = valid.includes(t) ? t : 'overview';
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === target));
+  valid.forEach(k => {
+    const panel = document.getElementById('tab-' + k);
+    if (panel) panel.classList.toggle('hidden', k !== target);
+  });
+}
+
 async function loadData(force = false) {
   try {
     const res = await fetch(force ? '/api/refresh' : '/api/stats', { method: force ? 'POST' : 'GET' });
     gData = await res.json();
     renderQuota(gData.quota, gData.analytics);
+    renderQuotaDetail(gData.quota, gData.analytics);
     renderOverview(gData.analytics);
     renderModels(gData.analytics);
     renderSessions(gData.analytics);
@@ -599,14 +659,7 @@ async function loadData(force = false) {
 }
 
 document.querySelectorAll('.tab').forEach(btn => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-    const t = btn.dataset.tab;
-    ['overview', 'models', 'sessions'].forEach(k => {
-      document.getElementById('tab-' + k).classList.toggle('hidden', k !== t);
-    });
-  });
+  btn.addEventListener('click', () => switchTab(btn.dataset.tab));
 });
 
 document.querySelectorAll('#hmMode button').forEach(btn => {
@@ -618,8 +671,34 @@ document.querySelectorAll('#hmMode button').forEach(btn => {
   });
 });
 
+function closeSelf() {
+  fetch('/api/close', { method: 'POST' }).catch(() => {});
+  window.close();
+}
+document.getElementById('btnClose').addEventListener('click', closeSelf);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSelf(); });
+
+// Init tab from ?section= and live-sync when user clicks another titlebar chip
+const initSec = new URLSearchParams(location.search).get('section');
+if (initSec) switchTab(initSec);
+
+let lastUiSeq = -1;
+async function pollUiState() {
+  try {
+    const res = await fetch('/api/ui-state');
+    const st = await res.json();
+    if (lastUiSeq !== -1 && st.seq !== lastUiSeq) {
+      switchTab(st.section);
+      loadData(false);
+    }
+    lastUiSeq = st.seq;
+  } catch (_) {}
+}
+
 document.getElementById('btnRefresh').addEventListener('click', () => loadData(true));
 loadData(false);
+pollUiState();
+setInterval(pollUiState, 160);
 setInterval(() => loadData(false), 10000);
 </script>
 </body>
