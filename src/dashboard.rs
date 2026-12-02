@@ -1,4 +1,7 @@
+#![allow(unsafe_op_in_unsafe_fn)]
+
 use std::{
+    env,
     io::{Read, Write},
     mem::size_of,
     net::{TcpListener, TcpStream},
@@ -12,11 +15,12 @@ use std::{
 
 use serde::Serialize;
 use windows_sys::Win32::{
-    Foundation::{BOOL, HWND, LPARAM, RECT, TRUE},
+    Foundation::{BOOL, HWND, LPARAM, POINT, RECT, TRUE},
     Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint},
     UI::WindowsAndMessaging::{
         EnumWindows, GetForegroundWindow, GetWindowTextW, HWND_TOPMOST, IsWindow, IsWindowVisible,
-        PostMessageW, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowPos, WM_CLOSE,
+        PostMessageW, SW_HIDE, SWP_HIDEWINDOW, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowPos,
+        ShowWindow, WM_CLOSE,
     },
 };
 
@@ -49,10 +53,10 @@ impl PanelSection {
 
     fn preferred_size(self) -> (i32, i32) {
         match self {
-            Self::Quota => (660, 420),
-            Self::Sessions => (880, 620),
-            Self::Models => (860, 560),
-            Self::Overview => (960, 760),
+            Self::Quota => (680, 520),
+            Self::Models => (900, 640),
+            Self::Sessions => (940, 720),
+            Self::Overview => (980, 860),
         }
     }
 }
@@ -61,6 +65,7 @@ impl PanelSection {
 struct PanelController {
     hwnd: Option<isize>,
     section: Option<PanelSection>,
+    visible: bool,
     seq: u64,
     anchor_rect: Option<RECT>,
     opened_at: Option<Instant>,
@@ -189,7 +194,7 @@ fn handle_client(mut stream: TcpStream) {
             }
         }
         ("POST", "/api/close") => {
-            close_dashboard();
+            hide_dashboard();
             write_response(&mut stream, "200 OK", "application/json", b"{\"ok\":true}");
         }
         _ => {
@@ -209,9 +214,6 @@ fn write_response(stream: &mut TcpStream, status: &str, content_type: &str, body
 }
 
 unsafe extern "system" fn find_dashboard_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
-    if IsWindowVisible(hwnd) == 0 {
-        return TRUE;
-    }
     let mut buf = [0u16; 256];
     let len = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
     if len > 0 {
@@ -237,10 +239,10 @@ fn find_all_dashboard_windows() -> Vec<HWND> {
 
 fn compute_popover_rect(anchor_x: i32, anchor_y: i32, section: PanelSection, scale: f32) -> RECT {
     let (base_w, base_h) = section.preferred_size();
-    let w = (base_w as f32 * scale.clamp(1.0, 1.5)).round() as i32;
-    let h = (base_h as f32 * scale.clamp(1.0, 1.5)).round() as i32;
+    let w = (base_w as f32 * scale.clamp(1.0, 1.35)).round() as i32;
+    let h = (base_h as f32 * scale.clamp(1.0, 1.35)).round() as i32;
 
-    let pt = windows_sys::Win32::Foundation::POINT {
+    let pt = POINT {
         x: anchor_x,
         y: anchor_y,
     };
@@ -263,12 +265,11 @@ fn compute_popover_rect(anchor_x: i32, anchor_y: i32, section: PanelSection, sca
         }
     }
 
-    let max_w = (work.right - work.left - 16).max(400);
-    let max_h = (work.bottom - anchor_y - 16).max(360);
+    let max_w = (work.right - work.left - 16).max(460);
+    let max_h = (work.bottom - anchor_y - 12).max(420);
     let final_w = w.min(max_w);
     let final_h = h.min(max_h);
 
-    // Center horizontally under clicked chip (or align right edge neatly inside monitor)
     let mut left = anchor_x - final_w / 2;
     if left + final_w > work.right - 8 {
         left = work.right - final_w - 8;
@@ -286,6 +287,16 @@ fn compute_popover_rect(anchor_x: i32, anchor_y: i32, section: PanelSection, sca
     }
 }
 
+fn app_profile_dir() -> Option<PathBuf> {
+    let local = env::var_os("LOCALAPPDATA")?;
+    Some(
+        PathBuf::from(local)
+            .join("ConfigCrate")
+            .join("CodexTitlebarMeter")
+            .join("dashboard-profile"),
+    )
+}
+
 pub fn toggle_or_switch_panel(section: PanelSection, anchor_x: i32, anchor_y: i32, scale: f32) {
     let Some(port) = ensure_server_started() else {
         return;
@@ -297,7 +308,7 @@ pub fn toggle_or_switch_panel(section: PanelSection, anchor_x: i32, anchor_y: i3
         return;
     };
 
-    // Close any stray extra windows beyond the first
+    // Clean up any stray extra windows beyond the single instance
     if existing.len() > 1 {
         for &extra in &existing[1..] {
             unsafe {
@@ -306,36 +317,46 @@ pub fn toggle_or_switch_panel(section: PanelSection, anchor_x: i32, anchor_y: i3
         }
     }
 
-    let active_hwnd = existing.first().copied().or_else(|| {
-        g.hwnd
-            .map(|h| h as HWND)
-            .filter(|&h| unsafe { IsWindow(h) != 0 && IsWindowVisible(h) != 0 })
-    });
+    let cached_hwnd = g
+        .hwnd
+        .map(|h| h as HWND)
+        .filter(|&h| unsafe { IsWindow(h) != 0 })
+        .or_else(|| existing.first().copied());
 
-    if let Some(hwnd) = active_hwnd {
-        // Same button clicked again -> toggle CLOSE!
-        if g.section == Some(section) {
+    if let Some(hwnd) = cached_hwnd {
+        let currently_visible = g.visible && unsafe { IsWindowVisible(hwnd) != 0 };
+        // Same button clicked while visible -> hide instantly (keep warm for instant reopen!)
+        if currently_visible && g.section == Some(section) {
             unsafe {
-                PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                ShowWindow(hwnd, SW_HIDE);
             }
-            g.hwnd = None;
-            g.section = None;
+            g.visible = false;
             g.had_focus = false;
             g.opened_at = None;
-            g.launching_until = None;
-            g.pending_reposition = false;
             return;
         }
 
-        // Different button clicked -> switch section in-place & reposition directly below!
+        // Hidden or different button -> move cleanly into exact position BEFORE showing (zero flash!)
         g.hwnd = Some(hwnd as isize);
         g.section = Some(section);
+        g.visible = true;
         g.seq = g.seq.wrapping_add(1);
         g.anchor_rect = Some(desired_rect);
         g.opened_at = Some(Instant::now());
-        g.had_focus = true;
+        g.had_focus = false;
         g.pending_reposition = false;
         unsafe {
+            if !currently_visible {
+                SetWindowPos(
+                    hwnd,
+                    HWND_TOPMOST,
+                    desired_rect.left,
+                    desired_rect.top,
+                    desired_rect.right - desired_rect.left,
+                    desired_rect.bottom - desired_rect.top,
+                    SWP_HIDEWINDOW,
+                );
+            }
             SetWindowPos(
                 hwnd,
                 HWND_TOPMOST,
@@ -363,26 +384,34 @@ pub fn toggle_or_switch_panel(section: PanelSection, anchor_x: i32, anchor_y: i3
 
     g.hwnd = None;
     g.section = Some(section);
+    g.visible = true;
     g.seq = g.seq.wrapping_add(1);
     g.anchor_rect = Some(desired_rect);
     g.opened_at = Some(Instant::now());
     g.had_focus = false;
-    g.launching_until = Some(Instant::now() + Duration::from_millis(1600));
+    g.launching_until = Some(Instant::now() + Duration::from_millis(1800));
     g.pending_reposition = true;
 
     let url = format!("http://127.0.0.1:{port}/?section={}", section.as_str());
-    let win_x = desired_rect.left;
-    let win_y = desired_rect.top;
-    let win_w = desired_rect.right - desired_rect.left;
-    let win_h = desired_rect.bottom - desired_rect.top;
+    // Edge/Chrome --window-position / --window-size use DIP (logical pixels), not physical pixels
+    let dip_x = (desired_rect.left as f32 / scale.max(1.0)).round() as i32;
+    let dip_y = (desired_rect.top as f32 / scale.max(1.0)).round() as i32;
+    let dip_w = ((desired_rect.right - desired_rect.left) as f32 / scale.max(1.0)).round() as i32;
+    let dip_h = ((desired_rect.bottom - desired_rect.top) as f32 / scale.max(1.0)).round() as i32;
+    let profile = app_profile_dir();
     drop(g);
 
     thread::spawn(move || {
         if let Some(browser) = find_chromium_browser() {
             let mut cmd = Command::new(browser);
+            if let Some(dir) = profile {
+                cmd.arg(format!("--user-data-dir={}", dir.display()));
+            }
             cmd.arg(format!("--app={url}"))
-                .arg(format!("--window-position={win_x},{win_y}"))
-                .arg(format!("--window-size={win_w},{win_h}"));
+                .arg("--no-first-run")
+                .arg("--no-default-browser-check")
+                .arg(format!("--window-position={dip_x},{dip_y}"))
+                .arg(format!("--window-size={dip_w},{dip_h}"));
             let _ = cmd.spawn();
         } else {
             let _ = Command::new("cmd")
@@ -395,12 +424,12 @@ pub fn toggle_or_switch_panel(section: PanelSection, anchor_x: i32, anchor_y: i3
 
 /// Called periodically (~100ms) from the main Win32 timer:
 /// 1. Snaps newly-opened dashboard window directly under the clicked chip & closes duplicates.
-/// 2. Auto-closes the dashboard the moment the user clicks outside it (back to Codex or another app).
+/// 2. Auto-hides the dashboard the moment the user clicks outside it (back to Codex or another app).
 pub fn poll_panel_lifecycle(overlay_hwnd: HWND) {
     let Ok(mut g) = ctrl().lock() else {
         return;
     };
-    if g.opened_at.is_none() && g.hwnd.is_none() {
+    if !g.visible && g.launching_until.is_none() {
         return;
     }
 
@@ -416,16 +445,15 @@ pub fn poll_panel_lifecycle(overlay_hwnd: HWND) {
     let hwnd_opt = existing.first().copied().or_else(|| {
         g.hwnd
             .map(|h| h as HWND)
-            .filter(|&h| unsafe { IsWindow(h) != 0 && IsWindowVisible(h) != 0 })
+            .filter(|&h| unsafe { IsWindow(h) != 0 })
     });
 
     let Some(hwnd) = hwnd_opt else {
-        // If window disappeared after launch grace window, clear state
         if let Some(opened) = g.opened_at
-            && opened.elapsed() > Duration::from_secs(3)
+            && opened.elapsed() > Duration::from_secs(4)
         {
             g.hwnd = None;
-            g.section = None;
+            g.visible = false;
             g.had_focus = false;
             g.opened_at = None;
             g.launching_until = None;
@@ -456,42 +484,47 @@ pub fn poll_panel_lifecycle(overlay_hwnd: HWND) {
         return;
     }
 
+    // If user manually closed the window via X
+    if unsafe { IsWindowVisible(hwnd) == 0 } {
+        g.visible = false;
+        g.had_focus = false;
+        g.opened_at = None;
+        return;
+    }
+
     let fg = unsafe { GetForegroundWindow() };
     if fg == hwnd {
         g.had_focus = true;
         return;
     }
 
-    // Auto-close when user clicks anywhere outside the popover (except our titlebar overlay)
+    // Auto-hide when user clicks anywhere outside the popover (except our titlebar overlay)
     let grace_passed = g
         .opened_at
-        .is_some_and(|t| t.elapsed() > Duration::from_millis(700));
+        .is_some_and(|t| t.elapsed() > Duration::from_millis(800));
     if (g.had_focus || grace_passed) && fg != overlay_hwnd {
         unsafe {
-            PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            ShowWindow(hwnd, SW_HIDE);
         }
-        g.hwnd = None;
-        g.section = None;
+        g.visible = false;
         g.had_focus = false;
         g.opened_at = None;
-        g.launching_until = None;
-        g.pending_reposition = false;
     }
 }
 
-pub fn close_dashboard() {
-    for hwnd in find_all_dashboard_windows() {
-        unsafe {
-            PostMessageW(hwnd, WM_CLOSE, 0, 0);
-        }
-    }
+pub fn hide_dashboard() {
     if let Ok(mut g) = ctrl().lock() {
-        g.hwnd = None;
-        g.section = None;
+        if let Some(h) = g.hwnd {
+            let hwnd = h as HWND;
+            if unsafe { IsWindow(hwnd) != 0 } {
+                unsafe {
+                    ShowWindow(hwnd, SW_HIDE);
+                }
+            }
+        }
+        g.visible = false;
         g.had_focus = false;
         g.opened_at = None;
-        g.launching_until = None;
-        g.pending_reposition = false;
     }
 }
 
@@ -524,7 +557,7 @@ fn find_chromium_browser() -> Option<PathBuf> {
 }
 
 pub fn launch_codex_cli(cwd: Option<String>) {
-    close_dashboard();
+    hide_dashboard();
     thread::spawn(move || {
         let valid_dir = cwd.filter(|d| Path::new(d).is_dir());
         let mut wt = Command::new("wt.exe");

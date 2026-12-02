@@ -31,8 +31,8 @@
     color: var(--text);
     font-family: "Microsoft JhengHei UI", "Segoe UI", system-ui, -apple-system, sans-serif;
     font-size: 13px;
-    line-height: 1.5;
-    padding: 18px 20px 26px;
+    line-height: 1.45;
+    padding: 12px 16px 16px;
     user-select: none;
   }
   .wrap { max-width: 960px; margin: 0 auto; }
@@ -40,7 +40,7 @@
   /* Header */
   .topbar {
     display: flex; align-items: center; justify-content: space-between;
-    gap: 12px; margin-bottom: 14px;
+    gap: 12px; margin-bottom: 10px;
   }
   .brand { display: flex; align-items: center; gap: 9px; font-size: 16px; font-weight: 700; }
   .brand-bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; }
@@ -221,7 +221,7 @@
     <div class="brand">
       <span class="brand-bars"><i></i><i></i><i></i></span>
       <span>Codex 本機已記錄用量</span>
-      <span class="ver">v0.2.2 · zh-TW</span>
+      <span class="ver">v0.2.3 · zh-TW</span>
     </div>
     <div class="actions">
       <button class="btn" id="btnRefresh">↻ 重新掃描</button>
@@ -641,6 +641,8 @@ function switchTab(t) {
     const panel = document.getElementById('tab-' + k);
     if (panel) panel.classList.toggle('hidden', k !== target);
   });
+  const banner = document.querySelector('.quota-banner');
+  if (banner) banner.classList.toggle('hidden', target === 'quota');
 }
 
 async function loadData(force = false) {
@@ -673,7 +675,6 @@ document.querySelectorAll('#hmMode button').forEach(btn => {
 
 function closeSelf() {
   fetch('/api/close', { method: 'POST' }).catch(() => {});
-  window.close();
 }
 document.getElementById('btnClose').addEventListener('click', closeSelf);
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSelf(); });
