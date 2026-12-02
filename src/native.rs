@@ -52,9 +52,9 @@ use windows_sys::Win32::{
             MA_NOACTIVATE, MSG, PostQuitMessage, RegisterClassW, SW_HIDE, SWP_NOACTIVATE,
             SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW, SetTimer,
             SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, WM_DESTROY,
-            WM_ERASEBKGND, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MOUSEACTIVATE, WM_NCCREATE,
-            WM_NCLBUTTONDBLCLK, WM_PAINT, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_CAPTION,
-            WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+            WM_ERASEBKGND, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
+            WM_NCCREATE, WM_NCLBUTTONDBLCLK, WM_PAINT, WM_RBUTTONUP, WM_TIMER, WNDCLASSW,
+            WS_CAPTION, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
         },
     },
 };
@@ -103,7 +103,8 @@ impl Palette {
 
 #[derive(Clone, Copy, Default)]
 struct HitZones {
-    quota: Option<(i32, i32)>,
+    quota_5h: Option<(i32, i32)>,
+    quota_7d: Option<(i32, i32)>,
     context: Option<(i32, i32)>,
     speed: Option<(i32, i32)>,
     tokens: Option<(i32, i32)>,
@@ -216,6 +217,7 @@ pub fn run() -> Result<()> {
         bail!("SetTimer failed: {}", std::io::Error::last_os_error());
     }
     track_codex_window();
+    crate::hover_card::init();
     crate::dashboard::ensure_server_started();
     crate::analytics::start_worker();
     crate::codex::start_worker();
@@ -276,6 +278,7 @@ unsafe extern "system" fn window_proc(
         }
         WM_TIMER if wparam == TRACK_TIMER => {
             crate::dashboard::poll_panel_lifecycle(hwnd);
+            crate::hover_card::poll_hover_lifecycle(hwnd);
             track_codex_window();
             0
         }
@@ -285,7 +288,46 @@ unsafe extern "system" fn window_proc(
         }
         WM_ERASEBKGND => 1,
         WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
+        WM_MOUSEMOVE => {
+            let x = (lparam as u16) as i16 as i32;
+            let hit_zones = STATE
+                .get()
+                .and_then(|s| s.lock().ok())
+                .map(|s| s.hit_zones)
+                .unwrap_or_default();
+            let zone_and_cx = if let Some(cx) = hit_contains(hit_zones.quota_5h, x) {
+                Some((crate::hover_card::HoverZone::Quota5h, cx))
+            } else if let Some(cx) = hit_contains(hit_zones.quota_7d, x) {
+                Some((crate::hover_card::HoverZone::Quota7d, cx))
+            } else if let Some(cx) = hit_contains(hit_zones.context, x) {
+                Some((crate::hover_card::HoverZone::Context, cx))
+            } else if let Some(cx) = hit_contains(hit_zones.speed, x) {
+                Some((crate::hover_card::HoverZone::Speed, cx))
+            } else if let Some(cx) = hit_contains(hit_zones.tokens, x) {
+                Some((crate::hover_card::HoverZone::Tokens, cx))
+            } else if let Some(cx) = hit_contains(hit_zones.cli, x) {
+                Some((crate::hover_card::HoverZone::Cli, cx))
+            } else if let Some(cx) = hit_contains(hit_zones.menu, x) {
+                Some((crate::hover_card::HoverZone::Menu, cx))
+            } else {
+                None
+            };
+            if let Some((zone, local_cx)) = zone_and_cx {
+                let mut overlay_rect = empty_rect();
+                GetWindowRect(hwnd, &mut overlay_rect);
+                let dpi = GetDpiForWindow(hwnd).max(96);
+                let scale = dpi as f32 / 96.0_f32;
+                crate::hover_card::show_or_update(
+                    zone,
+                    overlay_rect.left + local_cx,
+                    overlay_rect.bottom,
+                    scale,
+                );
+            }
+            0
+        }
         WM_LBUTTONDOWN => {
+            crate::hover_card::hide();
             let x = (lparam as u16) as i16 as i32;
             let (needs_auth, hit_zones, active_cwd) = STATE
                 .get()
@@ -312,7 +354,9 @@ unsafe extern "system" fn window_proc(
                 return 0;
             }
 
-            let (section, local_center_x) = if let Some(cx) = hit_contains(hit_zones.quota, x) {
+            let (section, local_center_x) = if let Some(cx) = hit_contains(hit_zones.quota_5h, x)
+                .or_else(|| hit_contains(hit_zones.quota_7d, x))
+            {
                 (crate::dashboard::PanelSection::Quota, cx)
             } else if let Some(cx) = hit_contains(hit_zones.context, x) {
                 (crate::dashboard::PanelSection::Sessions, cx)
@@ -354,6 +398,7 @@ unsafe extern "system" fn window_proc(
 }
 
 fn hide_overlay(state: &mut AppState) {
+    crate::hover_card::hide();
     if state.is_visible || state.is_topmost {
         unsafe {
             if state.is_topmost {
@@ -1137,8 +1182,6 @@ unsafe fn paint(hwnd: HWND) {
         // 5. Weekly Quota Ring (🟢 69% 7d)
         let is_stale = snapshot_is_stale(&snapshot, Local::now().timestamp());
         let sup_gap = (2.0 * scale).round() as i32;
-        let mut quota_right: Option<i32> = None;
-        let mut quota_left: Option<i32> = None;
         if let Some(weekly) = snapshot.weekly.as_ref() {
             let pct_str = format!("{}%", weekly.remaining_percent);
             let sup_str = "7d";
@@ -1150,8 +1193,7 @@ unsafe fn paint(hwnd: HWND) {
             let chip_w = ring_box + pct_w + sup_gap + sup_w;
             if right_cursor - chip_w >= (2.0 * scale) as i32 {
                 let chip_l = right_cursor - chip_w;
-                quota_right = Some(right_cursor);
-                quota_left = Some(chip_l);
+                hit_zones.quota_7d = Some((chip_l, right_cursor));
                 let ring_c = if is_stale {
                     (130, 134, 144)
                 } else {
@@ -1199,10 +1241,7 @@ unsafe fn paint(hwnd: HWND) {
             let chip_w = ring_box + pct_w + sup_gap + sup_w;
             if right_cursor - chip_w >= 0 {
                 let chip_l = right_cursor - chip_w;
-                if quota_right.is_none() {
-                    quota_right = Some(right_cursor);
-                }
-                quota_left = Some(chip_l);
+                hit_zones.quota_5h = Some((chip_l, right_cursor));
                 let ring_c = if is_stale {
                     (130, 134, 144)
                 } else {
@@ -1234,9 +1273,6 @@ unsafe fn paint(hwnd: HWND) {
                     rgb(142, 148, 162),
                 );
             }
-        }
-        if let (Some(ql), Some(qr)) = (quota_left, quota_right) {
-            hit_zones.quota = Some((ql, qr));
         }
     }
 
@@ -1387,6 +1423,37 @@ fn mark_usage_status(status: UsageStatus) {
     };
     unsafe {
         InvalidateRect(hwnd, ptr::null(), 0);
+    }
+}
+
+pub(crate) fn current_accent_rgb() -> (u8, u8, u8) {
+    STATE
+        .get()
+        .and_then(|s| s.lock().ok())
+        .map(|s| PALETTES[s.palette_index].accent)
+        .unwrap_or(PALETTES[0].accent)
+}
+
+pub(crate) fn current_palette_name() -> &'static str {
+    let idx = STATE
+        .get()
+        .and_then(|s| s.lock().ok())
+        .map(|s| s.palette_index)
+        .unwrap_or(0);
+    match idx {
+        0 => "紫",
+        1 => "藍",
+        _ => "綠",
+    }
+}
+
+pub(crate) fn cycle_palette_from_external() {
+    let hwnd = STATE
+        .get()
+        .and_then(|s| s.lock().ok())
+        .map(|s| s.overlay);
+    if let Some(h) = hwnd {
+        cycle_palette(h);
     }
 }
 

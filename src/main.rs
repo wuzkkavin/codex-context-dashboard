@@ -6,6 +6,7 @@ compile_error!("Codex Context Dashboard currently supports Windows only.");
 mod analytics;
 mod codex;
 mod dashboard;
+mod hover_card;
 mod locale;
 mod model;
 mod native;

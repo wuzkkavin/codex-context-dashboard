@@ -516,6 +516,10 @@ pub fn poll_panel_lifecycle(overlay_hwnd: HWND) {
     }
 }
 
+pub fn is_visible() -> bool {
+    ctrl().lock().map(|g| g.visible).unwrap_or(false)
+}
+
 pub fn hide_dashboard() {
     if let Ok(mut g) = ctrl().lock() {
         if let Some(h) = g.hwnd {
