@@ -24,11 +24,11 @@ use windows_sys::Win32::{
         Gdi::{
             BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, BitBlt, CreateCompatibleDC,
             CreateDIBSection, CreateFontW, DEFAULT_CHARSET, DEFAULT_PITCH, DIB_RGB_COLORS,
-            DT_CENTER, DT_LEFT, DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject, DrawTextW,
-            EndPaint, FF_DONTCARE, FW_MEDIUM, FW_NORMAL, FW_SEMIBOLD, GdiFlush, GetMonitorInfoW,
-            HGDIOBJ, InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
-            OUT_DEFAULT_PRECIS, PAINTSTRUCT, SRCCOPY, SelectObject, SetBkMode, SetTextColor,
-            TRANSPARENT,
+            DT_CALCRECT, DT_CENTER, DT_LEFT, DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject,
+            DrawTextW, EndPaint, FF_DONTCARE, FW_MEDIUM, FW_NORMAL, FW_SEMIBOLD, GdiFlush,
+            GetMonitorInfoW, HGDIOBJ, InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+            MonitorFromWindow, OUT_DEFAULT_PRECIS, PAINTSTRUCT, SRCCOPY, SelectObject, SetBkMode,
+            SetTextColor, TRANSPARENT,
         },
     },
     System::{
@@ -565,7 +565,7 @@ fn preferred_bar_width(snapshot: &UsageSnapshot, analytics: &AnalyticsSummary) -
     }
     w += 66.0; // >_ CLI
     w += 26.0; // vertical dots
-    w.clamp(260.0, 560.0)
+    w.clamp(280.0, 590.0)
 }
 
 fn overlay_layout_width(total_width: i32, scale: f32, preferred_logical: f32) -> Option<(i32, i32)> {
@@ -884,6 +884,13 @@ unsafe fn make_font(height: i32, weight: i32, face_name: &str) -> *mut c_void {
     )
 }
 
+unsafe fn measure_text_width(dc: *mut c_void, text: &str) -> i32 {
+    let wtext = wide(text);
+    let mut r = empty_rect();
+    DrawTextW(dc, wtext.as_ptr(), -1, &mut r, DT_CALCRECT | DT_SINGLELINE);
+    (r.right - r.left).max(1)
+}
+
 unsafe fn draw_text_left(dc: *mut c_void, text: &str, x: i32, y: i32, w: i32, h: i32, color: COLORREF) {
     let wtext = wide(text);
     let mut r = RECT {
@@ -1012,20 +1019,25 @@ unsafe fn paint(hwnd: HWND) {
         SetTextColor(mem_dc, rgb(196, 181, 253));
         DrawTextW(mem_dc, msg.as_ptr(), -1, &mut r, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
     } else {
-        // Right-to-left packing of crisp chips so right edge aligns neatly next to caption buttons
+        // Right-to-left packing of crisp chips using exact GDI text widths (never clipped!)
         let mut right_cursor = menu_left - (4.0 * scale).round() as i32;
         let gap = (12.0 * scale).round() as i32;
+        let pad_x = (3.0 * scale).round() as i32;
 
         // 1. >_ CLI button (if room)
-        let cli_w = (54.0 * scale).round() as i32;
+        SelectObject(mem_dc, main_font as HGDIOBJ);
+        let prompt_w = measure_text_width(mem_dc, ">_") + (4.0 * scale).round() as i32;
+        SelectObject(mem_dc, label_font as HGDIOBJ);
+        let cli_lbl_w = measure_text_width(mem_dc, "CLI") + pad_x;
+        let cli_w = prompt_w + cli_lbl_w + (2.0 * scale).round() as i32;
         if right_cursor - cli_w > (165.0 * scale).round() as i32 {
             let cli_l = right_cursor - cli_w;
             hit_zones.cli = Some((cli_l, right_cursor));
             GdiFlush();
             SelectObject(mem_dc, main_font as HGDIOBJ);
-            draw_text_left(mem_dc, ">_", cli_l + (2.0 * scale) as i32, 0, (22.0 * scale) as i32, height, rgb(accent.0, accent.1, accent.2));
+            draw_text_left(mem_dc, ">_", cli_l + (2.0 * scale) as i32, 0, prompt_w, height, rgb(accent.0, accent.1, accent.2));
             SelectObject(mem_dc, label_font as HGDIOBJ);
-            draw_text_left(mem_dc, "CLI", cli_l + (22.0 * scale) as i32, 0, (32.0 * scale) as i32, height, rgb(175, 180, 192));
+            draw_text_left(mem_dc, "CLI", cli_l + (2.0 * scale) as i32 + prompt_w, 0, cli_lbl_w, height, rgb(175, 180, 192));
             right_cursor = cli_l - gap;
         }
 
@@ -1033,7 +1045,8 @@ unsafe fn paint(hwnd: HWND) {
         if analytics.total.total_tokens > 0 {
             let tok_str = format_compact_tokens(analytics.total.total_tokens);
             let icon_w = (18.0 * scale).round() as i32;
-            let text_w = ((tok_str.len() as f32 * 8.8 + 8.0) * scale).round() as i32;
+            SelectObject(mem_dc, main_font as HGDIOBJ);
+            let text_w = measure_text_width(mem_dc, &tok_str) + pad_x;
             let chip_w = icon_w + text_w;
             if right_cursor - chip_w >= (4.0 * scale) as i32 {
                 let chip_l = right_cursor - chip_w;
@@ -1048,8 +1061,9 @@ unsafe fn paint(hwnd: HWND) {
         // 3. Speed (⚡ 136 tok/s)
         if let Some(tps) = analytics.recent_tokens_per_sec {
             let spd_str = format!("{} tok/s", tps.round() as u32);
-            let icon_w = (17.0 * scale).round() as i32;
-            let text_w = ((spd_str.len() as f32 * 7.8 + 6.0) * scale).round() as i32;
+            let icon_w = (18.0 * scale).round() as i32;
+            SelectObject(mem_dc, label_font as HGDIOBJ);
+            let text_w = measure_text_width(mem_dc, &spd_str) + pad_x;
             let chip_w = icon_w + text_w;
             if right_cursor - chip_w >= (140.0 * scale) as i32 {
                 let chip_l = right_cursor - chip_w;
@@ -1065,7 +1079,8 @@ unsafe fn paint(hwnd: HWND) {
         if let Some(ctx_pct) = analytics.active_context_percent {
             let pct_str = format!("{ctx_pct}%");
             let ring_box = (22.0 * scale).round() as i32;
-            let text_w = ((pct_str.len() as f32 * 8.8 + 4.0) * scale).round() as i32;
+            SelectObject(mem_dc, main_font as HGDIOBJ);
+            let text_w = measure_text_width(mem_dc, &pct_str) + pad_x;
             let chip_w = ring_box + text_w;
             if right_cursor - chip_w >= (72.0 * scale) as i32 {
                 let chip_l = right_cursor - chip_w;
@@ -1097,13 +1112,16 @@ unsafe fn paint(hwnd: HWND) {
 
         // 5. Weekly Quota Ring (🟢 69% 7d)
         let is_stale = snapshot_is_stale(&snapshot, Local::now().timestamp());
+        let sup_gap = (2.0 * scale).round() as i32;
         if let Some(weekly) = snapshot.weekly.as_ref() {
             let pct_str = format!("{}%", weekly.remaining_percent);
             let sup_str = "7d";
             let ring_box = (22.0 * scale).round() as i32;
-            let pct_w = ((pct_str.len() as f32 * 8.6 + 2.0) * scale).round() as i32;
-            let sup_w = (20.0 * scale).round() as i32;
-            let chip_w = ring_box + pct_w + sup_w;
+            SelectObject(mem_dc, main_font as HGDIOBJ);
+            let pct_w = measure_text_width(mem_dc, &pct_str) + pad_x;
+            SelectObject(mem_dc, sub_font as HGDIOBJ);
+            let sup_w = measure_text_width(mem_dc, sup_str) + pad_x;
+            let chip_w = ring_box + pct_w + sup_gap + sup_w;
             if right_cursor - chip_w >= (2.0 * scale) as i32 {
                 let chip_l = right_cursor - chip_w;
                 let ring_c = if is_stale {
@@ -1130,7 +1148,7 @@ unsafe fn paint(hwnd: HWND) {
                 draw_text_left(
                     mem_dc,
                     sup_str,
-                    chip_l + ring_box + pct_w,
+                    chip_l + ring_box + pct_w + sup_gap,
                     -((5.0 * scale).round() as i32),
                     sup_w,
                     height,
@@ -1146,9 +1164,11 @@ unsafe fn paint(hwnd: HWND) {
             let hrs = (primary.duration_minutes / 60).max(1);
             let sup_str = format!("{hrs}h");
             let ring_box = (22.0 * scale).round() as i32;
-            let pct_w = ((pct_str.len() as f32 * 8.6 + 2.0) * scale).round() as i32;
-            let sup_w = (20.0 * scale).round() as i32;
-            let chip_w = ring_box + pct_w + sup_w;
+            SelectObject(mem_dc, main_font as HGDIOBJ);
+            let pct_w = measure_text_width(mem_dc, &pct_str) + pad_x;
+            SelectObject(mem_dc, sub_font as HGDIOBJ);
+            let sup_w = measure_text_width(mem_dc, &sup_str) + pad_x;
+            let chip_w = ring_box + pct_w + sup_gap + sup_w;
             if right_cursor - chip_w >= 0 {
                 let chip_l = right_cursor - chip_w;
                 let ring_c = if is_stale {
@@ -1175,7 +1195,7 @@ unsafe fn paint(hwnd: HWND) {
                 draw_text_left(
                     mem_dc,
                     &sup_str,
-                    chip_l + ring_box + pct_w,
+                    chip_l + ring_box + pct_w + sup_gap,
                     -((5.0 * scale).round() as i32),
                     sup_w,
                     height,
