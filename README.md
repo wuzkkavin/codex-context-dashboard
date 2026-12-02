@@ -36,14 +36,14 @@
 ### 方式一：免安裝攜帶版（Portable）
 從 [Releases](https://github.com/wuzkkavin/codex-context-dashboard/releases) 下載最新 Windows x64 ZIP，解壓後直接點兩下執行 `codex-titlebar-meter.exe`。
 
-### 方式二：正式安裝（開機自動啟動＋Windows 解除安裝入口）
-解壓後於資料夾內執行：
+### 方式二：一鍵正式安裝（開機自動啟動＋Windows 解除安裝入口）
+解壓後**直接點兩下 `點兩下安裝.bat`**（或在終端機執行下方指令）：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-解除安裝（可從 Windows「已安裝的應用程式」移除，或執行）：
+解除安裝（點兩下 **`點兩下解除安裝.bat`**，或從 Windows「已安裝的應用程式」移除，或執行）：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
@@ -69,3 +69,7 @@ cargo build --release
 - 本專案基於開源專案 [configcrate/codex-titlebar-meter](https://github.com/configcrate/codex-titlebar-meter)（MIT License）延伸開發，保留並強化了原本透過本機 `codex app-server` 讀取真實額度的核心架構，並新增防閃爍雙緩衝、最大化視窗相容、台灣繁體中文語系、抗鋸齒圓環 UI、本機 JSONL 增量 Token／上下文／速度分析引擎與嵌入式用量儀表板。
 - 視覺設計靈感參考社群專案 [elviscjn-cjn/antigravity-context-viewer](https://github.com/elviscjn-cjn/antigravity-context-viewer)。
 - 採 [MIT License](./LICENSE) 授權；與 OpenAI 無官方隸屬關係。
+
+---
+
+©Copyright WUZK Studio.

@@ -47,8 +47,8 @@ Set-ItemProperty -Path $runKey -Name $appName -Value ('"{0}"' -f $targetExe)
 
 New-Item -Path $uninstallKey -Force | Out-Null
 Set-ItemProperty -Path $uninstallKey -Name DisplayName -Value 'Codex Context Dashboard'
-Set-ItemProperty -Path $uninstallKey -Name DisplayVersion -Value '0.2.0'
-Set-ItemProperty -Path $uninstallKey -Name Publisher -Value 'wuzkkavin'
+Set-ItemProperty -Path $uninstallKey -Name DisplayVersion -Value '0.2.1'
+Set-ItemProperty -Path $uninstallKey -Name Publisher -Value 'WUZK Studio'
 Set-ItemProperty -Path $uninstallKey -Name InstallLocation -Value $installDirectory
 Set-ItemProperty -Path $uninstallKey -Name URLInfoAbout -Value 'https://github.com/wuzkkavin/codex-context-dashboard'
 Set-ItemProperty -Path $uninstallKey -Name UninstallString -Value ('powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{0}"' -f $targetUninstaller)

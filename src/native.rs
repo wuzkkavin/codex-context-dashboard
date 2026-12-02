@@ -438,11 +438,11 @@ fn track_codex_window() {
     let scale: f32 = dpi as f32 / 96.0_f32;
     let total_width = bounds.right - bounds.left;
     let top_margin = if zoomed {
-        (2.0_f32 * scale).round() as i32
+        (1.0_f32 * scale).round() as i32
     } else {
-        (4.0_f32 * scale).round() as i32
+        (2.0_f32 * scale).round() as i32
     };
-    let height = (30.0_f32 * scale).round() as i32;
+    let height = (34.0_f32 * scale).round() as i32;
     let desired_logical = preferred_bar_width(&state.snapshot, &state.analytics);
     let Some((relative_left, width)) = overlay_layout_width(total_width, scale, desired_logical)
     else {
@@ -545,27 +545,27 @@ fn preferred_bar_width(snapshot: &UsageSnapshot, analytics: &AnalyticsSummary) -
     let has_speed = analytics.recent_tokens_per_sec.is_some();
     let has_tokens = analytics.total.total_tokens > 0;
     if !has_primary && !has_weekly && !has_tokens {
-        return 240.0;
+        return 270.0;
     }
-    let mut w: f32 = 12.0; // padding
+    let mut w: f32 = 16.0; // padding
     if has_primary {
-        w += 68.0;
-    }
-    if has_weekly {
-        w += 68.0;
-    }
-    if has_ctx {
-        w += 58.0;
-    }
-    if has_speed {
         w += 84.0;
     }
-    if has_tokens {
-        w += 78.0;
+    if has_weekly {
+        w += 84.0;
     }
-    w += 54.0; // >_ CLI
-    w += 22.0; // vertical dots
-    w.clamp(220.0, 460.0)
+    if has_ctx {
+        w += 72.0;
+    }
+    if has_speed {
+        w += 102.0;
+    }
+    if has_tokens {
+        w += 96.0;
+    }
+    w += 66.0; // >_ CLI
+    w += 26.0; // vertical dots
+    w.clamp(260.0, 560.0)
 }
 
 fn overlay_layout_width(total_width: i32, scale: f32, preferred_logical: f32) -> Option<(i32, i32)> {
@@ -766,12 +766,12 @@ fn draw_filled_rect_aa(
 }
 
 fn draw_bars_icon(pixels: &mut [u8], w: i32, h: i32, x: f32, cy: f32, scale: f32, accent: (u8, u8, u8)) {
-    let bw = (2.1 * scale).max(1.5);
-    let gap = (2.0 * scale).max(1.5);
-    let bottom = cy + 5.5 * scale;
-    let h1 = 5.0 * scale;
-    let h2 = 11.0 * scale;
-    let h3 = 7.5 * scale;
+    let bw = (2.6 * scale).max(2.0);
+    let gap = (2.2 * scale).max(1.8);
+    let bottom = cy + 7.0 * scale;
+    let h1 = 6.5 * scale;
+    let h2 = 14.0 * scale;
+    let h3 = 9.5 * scale;
     draw_filled_rect_aa(pixels, w, h, x, bottom - h1, bw, h1, accent, 0.78);
     draw_filled_rect_aa(pixels, w, h, x + bw + gap, bottom - h2, bw, h2, accent, 1.0);
     draw_filled_rect_aa(pixels, w, h, x + (bw + gap) * 2.0, bottom - h3, bw, h3, accent, 0.9);
@@ -793,7 +793,7 @@ fn point_in_poly(px: f32, py: f32, poly: &[(f32, f32)]) -> bool {
 }
 
 fn draw_lightning_aa(pixels: &mut [u8], w: i32, h: i32, x: f32, cy: f32, scale: f32) {
-    let s = 12.0 * scale;
+    let s = 15.0 * scale;
     let top = cy - s * 0.5;
     let pts: [(f32, f32); 6] = [
         (x + 0.56 * s, top + 0.04 * s),
@@ -836,8 +836,8 @@ fn draw_lightning_aa(pixels: &mut [u8], w: i32, h: i32, x: f32, cy: f32, scale: 
 }
 
 fn draw_vertical_dots_aa(pixels: &mut [u8], w: i32, h: i32, cx: f32, cy: f32, scale: f32, c: (u8, u8, u8)) {
-    let r = (1.35 * scale).max(1.0);
-    let step = 4.2 * scale;
+    let r = (1.6 * scale).max(1.2);
+    let step = 5.0 * scale;
     for offset in [-step, 0.0, step] {
         let dy_c = cy + offset;
         let x0 = (cx - r - 1.0).floor() as i32;
@@ -961,12 +961,12 @@ unsafe fn paint(hwnd: HWND) {
     }
 
     let cy = height as f32 * 0.5;
-    let ring_r = 6.8 * scale;
-    let ring_thick = (2.1 * scale).max(1.6);
+    let ring_r = 8.2 * scale;
+    let ring_thick = (2.4 * scale).max(1.8);
     let track_rgb = (64, 68, 78);
 
     let mut hit_zones = HitZones::default();
-    let menu_w = (22.0 * scale).round() as i32;
+    let menu_w = (24.0 * scale).round() as i32;
     let menu_left = width - menu_w;
     hit_zones.menu = Some((menu_left, width));
 
@@ -986,9 +986,9 @@ unsafe fn paint(hwnd: HWND) {
         AppLocale::Chinese => "Microsoft YaHei UI",
         AppLocale::English => "Segoe UI",
     };
-    let main_font = make_font(-((12.5 * scale).round() as i32), FW_SEMIBOLD as i32, "Segoe UI");
-    let sub_font = make_font(-((9.5 * scale).round() as i32), FW_MEDIUM as i32, "Segoe UI");
-    let label_font = make_font(-((12.0 * scale).round() as i32), FW_NORMAL as i32, font_face);
+    let main_font = make_font(-((15.5 * scale).round() as i32), FW_SEMIBOLD as i32, "Segoe UI");
+    let sub_font = make_font(-((11.5 * scale).round() as i32), FW_MEDIUM as i32, "Segoe UI");
+    let label_font = make_font(-((15.0 * scale).round() as i32), FW_NORMAL as i32, font_face);
     let prev_font = SelectObject(mem_dc, main_font as HGDIOBJ);
     SetBkMode(mem_dc, TRANSPARENT as i32);
 
@@ -1014,26 +1014,26 @@ unsafe fn paint(hwnd: HWND) {
     } else {
         // Right-to-left packing of crisp chips so right edge aligns neatly next to caption buttons
         let mut right_cursor = menu_left - (4.0 * scale).round() as i32;
-        let gap = (10.0 * scale).round() as i32;
+        let gap = (12.0 * scale).round() as i32;
 
         // 1. >_ CLI button (if room)
-        let cli_w = (46.0 * scale).round() as i32;
-        if right_cursor - cli_w > (140.0 * scale).round() as i32 {
+        let cli_w = (54.0 * scale).round() as i32;
+        if right_cursor - cli_w > (165.0 * scale).round() as i32 {
             let cli_l = right_cursor - cli_w;
             hit_zones.cli = Some((cli_l, right_cursor));
             GdiFlush();
             SelectObject(mem_dc, main_font as HGDIOBJ);
-            draw_text_left(mem_dc, ">_", cli_l + (2.0 * scale) as i32, 0, (18.0 * scale) as i32, height, rgb(accent.0, accent.1, accent.2));
+            draw_text_left(mem_dc, ">_", cli_l + (2.0 * scale) as i32, 0, (22.0 * scale) as i32, height, rgb(accent.0, accent.1, accent.2));
             SelectObject(mem_dc, label_font as HGDIOBJ);
-            draw_text_left(mem_dc, "CLI", cli_l + (18.0 * scale) as i32, 0, (28.0 * scale) as i32, height, rgb(175, 180, 192));
+            draw_text_left(mem_dc, "CLI", cli_l + (22.0 * scale) as i32, 0, (32.0 * scale) as i32, height, rgb(175, 180, 192));
             right_cursor = cli_l - gap;
         }
 
         // 2. Total Token pill (📊 601.5M)
         if analytics.total.total_tokens > 0 {
             let tok_str = format_compact_tokens(analytics.total.total_tokens);
-            let icon_w = (15.0 * scale).round() as i32;
-            let text_w = ((tok_str.len() as f32 * 7.2 + 8.0) * scale).round() as i32;
+            let icon_w = (18.0 * scale).round() as i32;
+            let text_w = ((tok_str.len() as f32 * 8.8 + 8.0) * scale).round() as i32;
             let chip_w = icon_w + text_w;
             if right_cursor - chip_w >= (4.0 * scale) as i32 {
                 let chip_l = right_cursor - chip_w;
@@ -1048,10 +1048,10 @@ unsafe fn paint(hwnd: HWND) {
         // 3. Speed (⚡ 136 tok/s)
         if let Some(tps) = analytics.recent_tokens_per_sec {
             let spd_str = format!("{} tok/s", tps.round() as u32);
-            let icon_w = (14.0 * scale).round() as i32;
-            let text_w = ((spd_str.len() as f32 * 6.5 + 4.0) * scale).round() as i32;
+            let icon_w = (17.0 * scale).round() as i32;
+            let text_w = ((spd_str.len() as f32 * 7.8 + 6.0) * scale).round() as i32;
             let chip_w = icon_w + text_w;
-            if right_cursor - chip_w >= (120.0 * scale) as i32 {
+            if right_cursor - chip_w >= (140.0 * scale) as i32 {
                 let chip_l = right_cursor - chip_w;
                 draw_lightning_aa(pixels, width, height, chip_l as f32, cy, scale);
                 GdiFlush();
@@ -1064,10 +1064,10 @@ unsafe fn paint(hwnd: HWND) {
         // 4. Active Context Window Ring (◐ 33%)
         if let Some(ctx_pct) = analytics.active_context_percent {
             let pct_str = format!("{ctx_pct}%");
-            let ring_box = (18.0 * scale).round() as i32;
-            let text_w = ((pct_str.len() as f32 * 7.4 + 4.0) * scale).round() as i32;
+            let ring_box = (22.0 * scale).round() as i32;
+            let text_w = ((pct_str.len() as f32 * 8.8 + 4.0) * scale).round() as i32;
             let chip_w = ring_box + text_w;
-            if right_cursor - chip_w >= (60.0 * scale) as i32 {
+            if right_cursor - chip_w >= (72.0 * scale) as i32 {
                 let chip_l = right_cursor - chip_w;
                 let ring_color = if ctx_pct >= 90 {
                     (248, 113, 113)
@@ -1100,9 +1100,9 @@ unsafe fn paint(hwnd: HWND) {
         if let Some(weekly) = snapshot.weekly.as_ref() {
             let pct_str = format!("{}%", weekly.remaining_percent);
             let sup_str = "7d";
-            let ring_box = (18.0 * scale).round() as i32;
-            let pct_w = ((pct_str.len() as f32 * 7.2 + 2.0) * scale).round() as i32;
-            let sup_w = (16.0 * scale).round() as i32;
+            let ring_box = (22.0 * scale).round() as i32;
+            let pct_w = ((pct_str.len() as f32 * 8.6 + 2.0) * scale).round() as i32;
+            let sup_w = (20.0 * scale).round() as i32;
             let chip_w = ring_box + pct_w + sup_w;
             if right_cursor - chip_w >= (2.0 * scale) as i32 {
                 let chip_l = right_cursor - chip_w;
@@ -1131,7 +1131,7 @@ unsafe fn paint(hwnd: HWND) {
                     mem_dc,
                     sup_str,
                     chip_l + ring_box + pct_w,
-                    -((4.0 * scale).round() as i32),
+                    -((5.0 * scale).round() as i32),
                     sup_w,
                     height,
                     rgb(142, 148, 162),
@@ -1145,9 +1145,9 @@ unsafe fn paint(hwnd: HWND) {
             let pct_str = format!("{}%", primary.remaining_percent);
             let hrs = (primary.duration_minutes / 60).max(1);
             let sup_str = format!("{hrs}h");
-            let ring_box = (18.0 * scale).round() as i32;
-            let pct_w = ((pct_str.len() as f32 * 7.2 + 2.0) * scale).round() as i32;
-            let sup_w = (16.0 * scale).round() as i32;
+            let ring_box = (22.0 * scale).round() as i32;
+            let pct_w = ((pct_str.len() as f32 * 8.6 + 2.0) * scale).round() as i32;
+            let sup_w = (20.0 * scale).round() as i32;
             let chip_w = ring_box + pct_w + sup_w;
             if right_cursor - chip_w >= 0 {
                 let chip_l = right_cursor - chip_w;
@@ -1176,7 +1176,7 @@ unsafe fn paint(hwnd: HWND) {
                     mem_dc,
                     &sup_str,
                     chip_l + ring_box + pct_w,
-                    -((4.0 * scale).round() as i32),
+                    -((5.0 * scale).round() as i32),
                     sup_w,
                     height,
                     rgb(142, 148, 162),
